@@ -1,0 +1,43 @@
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-aerosafe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aerosafe}
+      POSTGRES_DB: ${POSTGRES_DB:-aerosafe}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-aerosafe} -d $${POSTGRES_DB:-aerosafe}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build: .
+    image: aerosafe:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-aerosafe}:${POSTGRES_PASSWORD:-aerosafe}@db:5432/${POSTGRES_DB:-aerosafe}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-please-use-a-long-random-string}
+      SEED_SUPERVISOR_USERNAME: ${SEED_SUPERVISOR_USERNAME:-supervisor}
+      SEED_SUPERVISOR_PASSWORD: ${SEED_SUPERVISOR_PASSWORD:-supervisor123}
+      SEED_USER_USERNAME: ${SEED_USER_USERNAME:-user}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:-user123}
+      OPENSKY_USER: ${OPENSKY_USER:-}
+      OPENSKY_PASSWORD: ${OPENSKY_PASSWORD:-}
+      OPENSKY_CLIENT_ID: ${OPENSKY_CLIENT_ID:-}
+      OPENSKY_CLIENT_SECRET: ${OPENSKY_CLIENT_SECRET:-}
+      AUTO_INGEST: ${AUTO_INGEST:-0}
+    volumes:
+      - ./data:/app/data
+    ports:
+      - "${WEB_PORT:-8000}:8000"
+
+volumes:
+  pgdata:

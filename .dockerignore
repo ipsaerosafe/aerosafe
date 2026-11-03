@@ -1,0 +1,15 @@
+.venv
+.git
+.github
+__pycache__
+*.pyc
+*.db
+node_modules
+tests
+docs
+screenshots
+.pytest_cache
+.ruff_cache
+.coverage
+data/*
+!data/.gitkeep
