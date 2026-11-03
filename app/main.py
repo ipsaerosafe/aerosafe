@@ -1,0 +1,99 @@
+"""AeroSafe FastAPI application."""
+
+import asyncio
+import contextlib
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import APIRouter, FastAPI
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select, text
+
+from app.config import get_settings
+from app.database import Base, SessionLocal, engine
+from app.models import ROLE_SUPERVISOR, ROLE_USER, Rule, User
+from app.routers import aircraft, alerts, auth, dashboard, ingest, rules
+from app.security import hash_password
+from app.services import opensky
+from app.services.ingest import ingest_batch
+from app.services.rules_engine import DEFAULT_RULES
+
+logger = logging.getLogger("aerosafe")
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+def seed() -> None:
+    """Create tables, default rules and default accounts (idempotent)."""
+    settings = get_settings()
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        existing = {r.code for r in db.scalars(select(Rule))}
+        for code, spec in DEFAULT_RULES.items():
+            if code not in existing:
+                db.add(Rule(code=code, enabled=True, **spec))
+        accounts = [
+            (settings.seed_supervisor_username, settings.seed_supervisor_password, ROLE_SUPERVISOR),
+            (settings.seed_user_username, settings.seed_user_password, ROLE_USER),
+        ]
+        for username, password, role in accounts:
+            if db.scalar(select(User).where(User.username == username)) is None:
+                db.add(User(username=username, password_hash=hash_password(password), role=role))
+        db.commit()
+
+
+async def _auto_ingest_loop(interval: int) -> None:
+    while True:
+        try:
+            states = await asyncio.to_thread(opensky.fetch_states)
+            with SessionLocal() as db:
+                result = await asyncio.to_thread(ingest_batch, db, states)
+            logger.info("auto-ingest: %s", result.as_dict())
+        except opensky.OpenSkyError as exc:
+            logger.warning("auto-ingest skipped: %s", exc)
+        except Exception:
+            logger.exception("auto-ingest failed")
+        await asyncio.sleep(interval)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    seed()
+    settings = get_settings()
+    task = None
+    if settings.auto_ingest:
+        task = asyncio.create_task(_auto_ingest_loop(settings.auto_ingest_interval))
+    yield
+    if task:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+app = FastAPI(
+    title="AeroSafe",
+    description="Surveillance et analyse intelligente des données aéronautiques (OpenSky Network).",
+    version="1.0.0",
+    lifespan=lifespan,
+)
+
+api = APIRouter(prefix="/api")
+for module in (auth, aircraft, alerts, rules, dashboard, ingest):
+    api.include_router(module.router)
+
+
+@api.get("/health", tags=["health"])
+def health():
+    with engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+    return {"status": "ok", "app": "AeroSafe", "version": app.version}
+
+
+app.include_router(api)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
