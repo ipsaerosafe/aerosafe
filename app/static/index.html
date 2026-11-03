@@ -1,1 +1,159 @@
-<!doctype html><title>AeroSafe</title>
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AeroSafe</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2338bdf8' d='M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<!-- ============ Authentification ============ -->
+<section id="auth-screen" class="auth" hidden>
+  <form id="auth-form" class="card auth-card" autocomplete="on">
+    <div class="brand brand-lg"><span class="logo">✈</span> AeroSafe</div>
+    <p class="muted">Surveillance et analyse intelligente des données aéronautiques</p>
+    <h2 id="auth-title">Connexion</h2>
+    <label>Identifiant
+      <input id="auth-username" name="username" required minlength="3" autocomplete="username">
+    </label>
+    <label>Mot de passe
+      <input id="auth-password" name="password" type="password" required minlength="6"
+             autocomplete="current-password">
+    </label>
+    <div id="auth-error" class="error" role="alert" hidden></div>
+    <button type="submit" class="btn primary" id="auth-submit">Se connecter</button>
+    <button type="button" class="btn link" id="auth-toggle">Pas de compte ? Créer un compte</button>
+    <p class="muted small" id="auth-hint">Comptes de démonstration : supervisor / supervisor123 · user / user123</p>
+  </form>
+</section>
+
+<!-- ============ Application ============ -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="brand"><span class="logo">✈</span> AeroSafe</div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="map" role="tab">Carte &amp; recherche</button>
+      <button class="tab" data-tab="alerts" role="tab">Alertes</button>
+      <button class="tab sup-only" data-tab="dashboard" role="tab" hidden>Dashboard</button>
+      <button class="tab sup-only" data-tab="rules" role="tab" hidden>Règles</button>
+    </nav>
+    <div class="user">
+      <span id="user-badge" class="badge"></span>
+      <button id="logout" class="btn small">Déconnexion</button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <!-- Carte & recherche -->
+  <main id="tab-map" class="tabpanel map-layout">
+    <aside class="sidebar card">
+      <form id="search-form" class="search">
+        <input id="search-q" type="search" placeholder="ICAO24 ou indicatif (ex. AFR123)" aria-label="Recherche">
+        <button class="btn primary" type="submit">Rechercher</button>
+      </form>
+      <div id="results-count" class="muted small"></div>
+      <ul id="results" class="results"></ul>
+    </aside>
+    <section class="mapwrap">
+      <div id="map" aria-label="Carte"></div>
+      <div class="legend small">
+        <span><i class="dot blue"></i> Aéronef</span>
+        <span><i class="dot sel"></i> Sélectionné</span>
+        <span><i class="dot red"></i> Alerte déclenchée</span>
+      </div>
+    </section>
+    <aside id="detail" class="detail card">
+      <div class="empty muted">Sélectionnez un aéronef sur la carte ou dans la liste pour afficher ses paramètres de vol, sa trajectoire et ses alertes.</div>
+    </aside>
+  </main>
+
+  <!-- Alertes -->
+  <main id="tab-alerts" class="tabpanel" hidden>
+    <div class="card">
+      <form id="alert-filters" class="filters">
+        <input id="f-icao" placeholder="ICAO24" aria-label="ICAO24" size="8">
+        <select id="f-rule" aria-label="Règle">
+          <option value="">Toutes les règles</option>
+          <option>R1</option><option>R2</option><option>R3</option><option>R4</option><option>R5</option>
+        </select>
+        <select id="f-severity" aria-label="Criticité">
+          <option value="">Toutes criticités</option>
+          <option value="medium">Moyenne</option><option value="high">Haute</option><option value="critical">Critique</option>
+        </select>
+        <select id="f-status" aria-label="Statut">
+          <option value="">Tous statuts</option>
+          <option value="open">Ouverte</option><option value="acknowledged">Acquittée</option>
+        </select>
+        <button class="btn primary" type="submit">Filtrer</button>
+        <button class="btn" type="button" id="f-reset">Réinitialiser</button>
+      </form>
+      <div id="alerts-count" class="muted small"></div>
+      <div class="tablewrap">
+        <table id="alerts-table">
+          <thead><tr>
+            <th>Date (UTC)</th><th>Aéronef</th><th>Règle</th><th>Criticité</th><th>Valeur</th><th>Seuil</th>
+            <th>Message</th><th>Statut</th><th class="sup-only" hidden>Action</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Dashboard -->
+  <main id="tab-dashboard" class="tabpanel" hidden>
+    <div class="actions card">
+      <button class="btn primary" id="btn-simulate">Simuler du trafic</button>
+      <button class="btn" id="btn-opensky">Ingérer OpenSky (France)</button>
+      <button class="btn" id="btn-dataset">Charger le jeu de données</button>
+      <button class="btn" id="btn-refresh">Actualiser</button>
+      <span id="action-status" class="muted small" role="status"></span>
+    </div>
+    <div class="kpis">
+      <div class="kpi card"><div class="kpi-label">Aéronefs</div><div class="kpi-value" id="kpi-aircraft">–</div></div>
+      <div class="kpi card"><div class="kpi-label">Observations</div><div class="kpi-value" id="kpi-observations">–</div></div>
+      <div class="kpi card"><div class="kpi-label">Alertes</div><div class="kpi-value" id="kpi-alerts">–</div></div>
+      <div class="kpi card"><div class="kpi-label">Alertes ouvertes</div><div class="kpi-value warn" id="kpi-open">–</div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h3>Alertes par règle</h3><div class="chartbox"><canvas id="chart-rules"></canvas></div></div>
+      <div class="card"><h3>Chronologie des alertes (5 min)</h3><div class="chartbox"><canvas id="chart-timeline"></canvas></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h3>Top 5 aéronefs</h3><table id="top-table"><thead><tr><th>Aéronef</th><th>Indicatif</th><th>Alertes</th></tr></thead><tbody></tbody></table></div>
+      <div class="card"><h3>Répartition par criticité</h3><div id="severity-bars" class="bars"></div></div>
+    </div>
+    <div class="card"><h3>10 dernières alertes</h3>
+      <div class="tablewrap"><table id="latest-table"><thead><tr><th>Date (UTC)</th><th>Aéronef</th><th>Règle</th><th>Criticité</th><th>Message</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="card">
+      <h3>Comparaison règles métier vs IA</h3>
+      <p class="muted small">Détecteur statistique non supervisé (médiane/MAD, score ≥ 0,5 = anomalie) comparé aux alertes des règles R1–R5 sur les mêmes observations.</p>
+      <div id="ai-grid" class="ai-grid"></div>
+    </div>
+  </main>
+
+  <!-- Règles -->
+  <main id="tab-rules" class="tabpanel" hidden>
+    <div class="card">
+      <h3>Règles métier</h3>
+      <p class="muted small">Modifier un seuil ou désactiver une règle s'applique aux prochaines observations ingérées.</p>
+      <div class="tablewrap">
+        <table id="rules-table">
+          <thead><tr><th>Code</th><th>Règle</th><th>Description</th><th>Seuil</th><th>Unité</th><th>Active</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script src="/static/vendor/leaflet/leaflet.js"></script>
+<script src="/static/vendor/chartjs/chart.umd.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

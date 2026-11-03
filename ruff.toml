@@ -8,3 +8,4 @@ ignore = ["B008"]  # FastAPI Depends() in defaults
 
 [lint.per-file-ignores]
 "tests/*" = ["B905", "E501"]
+"scripts/ui_check.py" = ["E501"]

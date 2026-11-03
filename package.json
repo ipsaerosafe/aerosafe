@@ -1,0 +1,10 @@
+{
+  "name": "aerosafe-frontend-vendor",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Vendored front-end libraries (copied to app/static/vendor by scripts/vendor_assets.sh)",
+  "dependencies": {
+    "chart.js": "4.4.7",
+    "leaflet": "1.9.4"
+  }
+}
