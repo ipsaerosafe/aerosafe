@@ -11,12 +11,11 @@ from app.deps import require_supervisor
 from app.models import Aircraft, Alert, Observation, User
 from app.routers.alerts import alert_out
 from app.services import anomaly
-from app.services.ingest import to_data
+from app.services.ingest import recent_by_aircraft, to_data
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 BUCKET_SECONDS = 300
-COMPARISON_SAMPLE = 20000
 
 
 def _group_count(db: Session, column) -> dict[str, int]:
@@ -73,16 +72,8 @@ def ai_comparison(db: Session = Depends(get_db), _: User = Depends(require_super
     Both are evaluated on the same recent observations: an observation is
     "rules" if it raised at least one alert, "AI" if its score is >= 0.5.
     """
-    recent = db.scalars(
-        select(Observation).order_by(Observation.fetched_at.desc()).limit(COMPARISON_SAMPLE)
-    ).all()
-    recent.sort(key=lambda o: (o.fetched_at, o.id))
-    by_aircraft: dict[str, list[Observation]] = {}
-    for o in recent:
-        by_aircraft.setdefault(o.icao24, []).append(o)
-
     rows_by_id: dict[int, dict] = {}
-    for observations in by_aircraft.values():
+    for observations in recent_by_aircraft(db).values():
         rows = anomaly.feature_matrix([to_data(o) for o in observations])
         for o, row in zip(observations, rows, strict=True):
             rows_by_id[o.id] = row

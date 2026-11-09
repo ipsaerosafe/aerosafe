@@ -162,6 +162,8 @@ Dockerfile · docker-compose.yml · .env.example · ruff.toml
 - [x] Inscription publique limitée au rôle Utilisateur (le champ `role` envoyé est ignoré)
 - [x] Requêtes SQL paramétrées via SQLAlchemy ; sorties HTML échappées côté front
 - [x] Conteneur exécuté par un utilisateur non-root, healthcheck, secrets via variables d'environnement
+- [x] `POST /api/ingest/dataset` ne lit que des fichiers du dossier `data/` (nom de fichier, pas de chemin libre)
+- [x] En production, un avertissement est journalisé au démarrage si `SECRET_KEY` ou le mot de passe superviseur de démonstration n'ont pas été changés
 - [ ] **À faire avant production** : changer `SECRET_KEY` et les comptes de démonstration, servir derrière HTTPS, ajouter une limitation de débit sur `/auth/login`, envisager un jeton en cookie `HttpOnly` plutôt que `localStorage`
 
 ## Limites connues
