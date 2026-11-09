@@ -12,7 +12,7 @@ from app.database import get_db
 from app.deps import get_current_user
 from app.models import Aircraft, Alert, Observation, User
 from app.services import anomaly, photos
-from app.services.ingest import to_data
+from app.services.ingest import recent_by_aircraft, to_data
 
 router = APIRouter(prefix="/aircraft", tags=["aircraft"])
 
@@ -239,15 +239,11 @@ def anomaly_scores(db: Session, icao24: str, limit: int = 2000) -> list[dict]:
     return scored
 
 
-def _fleet_model(db: Session, sample: int = 20000) -> anomaly.FittedModel:
+def _fleet_model(db: Session) -> anomaly.FittedModel:
     """Fit median/MAD statistics on the most recent history of all aircraft."""
-    recent = db.scalars(
-        select(Observation).order_by(Observation.fetched_at.desc()).limit(sample)
-    ).all()
-    by_aircraft: dict[str, list] = {}
-    for o in reversed(recent):
-        by_aircraft.setdefault(o.icao24, []).append(to_data(o))
-    rows = [r for obs in by_aircraft.values() for r in anomaly.feature_matrix(obs)]
+    rows = []
+    for observations in recent_by_aircraft(db).values():
+        rows += anomaly.feature_matrix([to_data(o) for o in observations])
     return anomaly.fit(rows)
 
 
