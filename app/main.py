@@ -57,8 +57,24 @@ async def _auto_ingest_loop(interval: int) -> None:
         await asyncio.sleep(interval)
 
 
+def warn_if_insecure() -> list[str]:
+    """Log a warning for demo secrets left in a production deployment."""
+    settings = get_settings()
+    if settings.environment != "production":
+        return []
+    problems = []
+    if settings.secret_key.startswith("change-me") or len(settings.secret_key) < 32:
+        problems.append("SECRET_KEY est la valeur par défaut ou trop courte")
+    if settings.seed_supervisor_password == "supervisor123":
+        problems.append("le mot de passe du superviseur de démonstration n'a pas été changé")
+    for problem in problems:
+        logger.warning("Production : %s. À changer dans .env avant tout déploiement.", problem)
+    return problems
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    warn_if_insecure()
     seed()
     settings = get_settings()
     task = None
