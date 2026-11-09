@@ -34,6 +34,14 @@ class Settings(BaseSettings):
     opensky_client_secret: str | None = None
     opensky_timeout: float = 20.0
 
+    # Cesium ion access token for the 3D globe (public client token, served to the browser).
+    cesium_ion_token: str | None = None
+
+    # Aircraft photos (Planespotters public API). The contact goes in the User-Agent.
+    photo_api_url: str = "https://api.planespotters.net/pub/photos/hex"
+    photo_api_contact: str | None = None
+    photo_timeout: float = 6.0
+
     auto_ingest: bool = False
     auto_ingest_interval: int = 60
 
