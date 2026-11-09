@@ -308,7 +308,8 @@ HEADER = ["time", "icao24", "lat", "lon", "velocity", "heading", "vertrate", "ca
           "lastposupdate", "lastcontact"]  # fmt: skip
 
 
-def test_dataset_ingest_endpoint(client, sup, tmp_path):
+def test_dataset_ingest_endpoint(client, sup, tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "data_dir", str(tmp_path))
     base = 1_700_000_000
     rows = [
         [base, "abcdef", 48.0, 2.0, 200, 90, 0, "TST1 ", "false", "false", "false", "", 9000, 9100, base - 1, base - 1],
@@ -322,22 +323,44 @@ def test_dataset_ingest_endpoint(client, sup, tmp_path):
         w = csv.writer(fh)
         w.writerow(HEADER)
         w.writerows(rows)
-    r = client.post("/api/ingest/dataset", json={"max_rows": 100, "path": str(path)}, headers=sup)
+    r = client.post("/api/ingest/dataset", json={"max_rows": 100, "path": path.name}, headers=sup)
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["observations"] == 3 and body["alerts_by_rule"] == {"R3": 1}
     capped = client.post(
-        "/api/ingest/dataset", json={"max_rows": 1, "path": str(path)}, headers=sup
+        "/api/ingest/dataset", json={"max_rows": 1, "path": path.name}, headers=sup
     )
     assert capped.json()["observations"] == 1
     plain = tmp_path / "plain.csv"
     plain.write_text(gzip.decompress(path.read_bytes()).decode())
     assert (
-        client.post("/api/ingest/dataset", json={"path": str(plain)}, headers=sup).status_code
+        client.post("/api/ingest/dataset", json={"path": plain.name}, headers=sup).status_code
         == 200
     )
 
 
 def test_dataset_missing_file(client, sup):
-    r = client.post("/api/ingest/dataset", json={"path": "/nonexistent.csv.gz"}, headers=sup)
+    r = client.post("/api/ingest/dataset", json={"path": "nonexistent.csv.gz"}, headers=sup)
     assert r.status_code == 404 and "download_dataset" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("path", ["/etc/passwd", "../README.md", "../../etc/hosts"])
+def test_dataset_path_outside_data_folder_rejected(client, sup, path):
+    r = client.post("/api/ingest/dataset", json={"path": path}, headers=sup)
+    assert r.status_code == 400
+
+
+def test_opensky_bbox_must_be_ordered(client, sup):
+    bbox = {"lamin": 50, "lomin": -5, "lamax": 41, "lomax": 10}
+    assert client.post("/api/ingest/opensky", json=bbox, headers=sup).status_code == 422
+
+
+def test_production_warns_about_demo_secrets(monkeypatch):
+    from app.main import warn_if_insecure
+
+    settings = get_settings()
+    assert warn_if_insecure() == []  # development: nothing to report
+    monkeypatch.setattr(settings, "environment", "production")
+    assert len(warn_if_insecure()) == 1  # test SECRET_KEY is long: only the demo password
+    monkeypatch.setattr(settings, "secret_key", "change-me-in-production")
+    assert len(warn_if_insecure()) == 2

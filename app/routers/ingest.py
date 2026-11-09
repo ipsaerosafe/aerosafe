@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.config import FRANCE_BBOX, get_settings
@@ -22,6 +22,12 @@ class OpenSkyIn(BaseModel):
     lamax: float = Field(FRANCE_BBOX[2], ge=-90, le=90)
     lomax: float = Field(FRANCE_BBOX[3], ge=-180, le=180)
 
+    @model_validator(mode="after")
+    def check_order(self):
+        if self.lamin >= self.lamax or self.lomin >= self.lomax:
+            raise ValueError("lamin doit être < lamax et lomin < lomax")
+        return self
+
 
 class SimulateIn(BaseModel):
     aircraft: int = Field(12, ge=1, le=200)
@@ -33,6 +39,7 @@ class SimulateIn(BaseModel):
 
 class DatasetIn(BaseModel):
     max_rows: int = Field(200_000, ge=1, le=5_000_000)
+    # File name inside the data folder (data/ by default), never an arbitrary server path.
     path: str | None = None
 
 
@@ -69,11 +76,14 @@ def ingest_dataset(
 ):
     p = payload or DatasetIn()
     settings = get_settings()
-    path = Path(p.path) if p.path else Path(settings.data_dir) / settings.dataset_file
+    data_dir = Path(settings.data_dir).resolve()
+    path = (data_dir / (p.path or settings.dataset_file)).resolve()
+    if not path.is_relative_to(data_dir):
+        raise HTTPException(400, "Le fichier doit se trouver dans le dossier de données.")
     if not path.is_file():
         raise HTTPException(
             404,
-            f"Jeu de données introuvable ({path}). Lancez d'abord "
+            f"Jeu de données introuvable ({path.name}). Lancez d'abord "
             "`python scripts/download_dataset.py`.",
         )
     result = dataset.load_dataset(db, path, p.max_rows)
