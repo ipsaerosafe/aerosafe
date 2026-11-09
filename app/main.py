@@ -83,6 +83,12 @@ for module in (auth, aircraft, alerts, rules, dashboard, ingest):
     api.include_router(module.router)
 
 
+@api.get("/config", tags=["config"])
+def public_config():
+    """Client-side settings. The Cesium ion token is a public browser token by design."""
+    return {"cesium_ion_token": get_settings().cesium_ion_token or None}
+
+
 @api.get("/health", tags=["health"])
 def health():
     with engine.connect() as connection:

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.deps import get_current_user
 from app.models import Aircraft, Alert, Observation, User
-from app.services import anomaly
+from app.services import anomaly, photos
 from app.services.ingest import to_data
 
 router = APIRouter(prefix="/aircraft", tags=["aircraft"])
@@ -95,7 +95,7 @@ def _out(a: Aircraft, counts: dict, last: dict) -> AircraftOut:
 @router.get("", response_model=list[AircraftOut])
 def search_aircraft(
     q: str | None = Query(None, description="ICAO24 or callsign (partial match)"),
-    limit: int = Query(100, ge=1, le=500),
+    limit: int = Query(100, ge=1, le=2000),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
@@ -125,6 +125,21 @@ def _get_or_404(db: Session, icao24: str) -> Aircraft:
 def get_aircraft(icao24: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
     a = _get_or_404(db, icao24)
     return _out(a, _alert_counts(db, [a.icao24]), _last_observations(db, [a.icao24]))
+
+
+class PhotoOut(BaseModel):
+    available: bool
+    src: str | None = None
+    photographer: str | None = None
+    link: str | None = None
+
+
+@router.get("/{icao24}/photo", response_model=PhotoOut)
+def get_photo(icao24: str, _: User = Depends(get_current_user)):
+    """Airframe photo (Planespotters). Never fails: `available` is false when there is none."""
+    if not photos.is_icao24(icao24):
+        raise HTTPException(422, "ICAO24 invalide")
+    return PhotoOut(**(photos.lookup(icao24) or {"available": False}))
 
 
 def _observations(db: Session, icao24: str, limit: int) -> list[Observation]:
