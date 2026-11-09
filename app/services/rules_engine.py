@@ -125,96 +125,79 @@ def _fmt(value: float | None) -> str:
     return "n/d" if value is None else f"{value:.0f}"
 
 
-def check_r1(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    age = _age_seconds(current.fetched_at, current.last_contact)
+# Message templates, filled with str.format() when a rule is triggered.
+R1_MESSAGE = (
+    "Dernier contact il y a {value:.0f} s "
+    "(observation précédente : {prev} s), seuil {threshold:.0f} s dépassé."
+)
+R2_MESSAGE = (
+    "Position vieille de {value:.0f} s "
+    "(observation précédente : {prev} s), seuil {threshold:.0f} s dépassé."
+)
+R3_MESSAGE = (
+    "Altitude passée de {before:.0f} m à {after:.0f} m en {gap:.0f} s "
+    "(écart {value:.0f} m, seuil {threshold:.0f} m)."
+)
+R4_MESSAGE = (
+    "Vitesse passée de {before:.0f} m/s à {after:.0f} m/s en {gap:.0f} s "
+    "(écart {value:.0f} m/s, seuil {threshold:.0f} m/s)."
+)
+R5_MESSAGE = (
+    "Cap passé de {before:.0f}° à {after:.0f}° en {gap:.0f} s "
+    "(changement {value:.0f}°, seuil {threshold:.0f}°)."
+)
+
+
+def _age_rule(code, field, message, current, previous, rule) -> RuleViolation | None:
+    """R1/R2: the timestamp `field` is too old compared with the observation time."""
+    age = _age_seconds(current.fetched_at, getattr(current, field))
     if age is None or age <= rule.threshold:
         return None
-    prev_age = _age_seconds(previous.fetched_at, previous.last_contact) if previous else None
+    prev_age = _age_seconds(previous.fetched_at, getattr(previous, field)) if previous else None
+    text = message.format(value=age, prev=_fmt(prev_age), threshold=rule.threshold)
     return RuleViolation(
-        "R1",
-        age,
-        rule.threshold,
-        severity_for(age, rule.threshold),
-        f"Dernier contact il y a {age:.0f} s (observation précédente : {_fmt(prev_age)} s), "
-        f"seuil {rule.threshold:.0f} s dépassé.",
-        prev_age,
+        code, age, rule.threshold, severity_for(age, rule.threshold), text, prev_age
     )
+
+
+def _variation_rule(code, field, message, current, previous, rule) -> RuleViolation | None:
+    """R3/R4/R5: `field` changed too much between two consecutive observations."""
+    if not comparable(current, previous):
+        return None
+    before, after = getattr(previous, field), getattr(current, field)
+    if before is None or after is None:
+        return None
+    # Headings are circular: 350° -> 10° is a 20° turn, not 340°.
+    delta = heading_delta(after, before) if field == "heading" else abs(after - before)
+    if delta <= rule.threshold:
+        return None
+    gap = (current.fetched_at - previous.fetched_at).total_seconds()
+    text = message.format(
+        before=before, after=after, gap=gap, value=delta, threshold=rule.threshold
+    )
+    return RuleViolation(
+        code, delta, rule.threshold, severity_for(delta, rule.threshold), text, before
+    )
+
+
+def check_r1(current, previous, rule: RuleConfig) -> RuleViolation | None:
+    return _age_rule("R1", "last_contact", R1_MESSAGE, current, previous, rule)
 
 
 def check_r2(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    age = _age_seconds(current.fetched_at, current.time_position)
-    if age is None or age <= rule.threshold:
-        return None
-    prev_age = _age_seconds(previous.fetched_at, previous.time_position) if previous else None
-    return RuleViolation(
-        "R2",
-        age,
-        rule.threshold,
-        severity_for(age, rule.threshold),
-        f"Position vieille de {age:.0f} s (observation précédente : {_fmt(prev_age)} s), "
-        f"seuil {rule.threshold:.0f} s dépassé.",
-        prev_age,
-    )
+    return _age_rule("R2", "time_position", R2_MESSAGE, current, previous, rule)
 
 
 def check_r3(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    if not comparable(current, previous):
-        return None
-    if current.baro_altitude is None or previous.baro_altitude is None:
-        return None
-    delta = abs(current.baro_altitude - previous.baro_altitude)
-    if delta <= rule.threshold:
-        return None
-    gap = (current.fetched_at - previous.fetched_at).total_seconds()
-    return RuleViolation(
-        "R3",
-        delta,
-        rule.threshold,
-        severity_for(delta, rule.threshold),
-        f"Altitude passée de {previous.baro_altitude:.0f} m à {current.baro_altitude:.0f} m "
-        f"en {gap:.0f} s (écart {delta:.0f} m, seuil {rule.threshold:.0f} m).",
-        previous.baro_altitude,
-    )
+    return _variation_rule("R3", "baro_altitude", R3_MESSAGE, current, previous, rule)
 
 
 def check_r4(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    if not comparable(current, previous):
-        return None
-    if current.velocity is None or previous.velocity is None:
-        return None
-    delta = abs(current.velocity - previous.velocity)
-    if delta <= rule.threshold:
-        return None
-    gap = (current.fetched_at - previous.fetched_at).total_seconds()
-    return RuleViolation(
-        "R4",
-        delta,
-        rule.threshold,
-        severity_for(delta, rule.threshold),
-        f"Vitesse passée de {previous.velocity:.0f} m/s à {current.velocity:.0f} m/s "
-        f"en {gap:.0f} s (écart {delta:.0f} m/s, seuil {rule.threshold:.0f} m/s).",
-        previous.velocity,
-    )
+    return _variation_rule("R4", "velocity", R4_MESSAGE, current, previous, rule)
 
 
 def check_r5(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    if not comparable(current, previous):
-        return None
-    if current.heading is None or previous.heading is None:
-        return None
-    delta = heading_delta(current.heading, previous.heading)
-    if delta <= rule.threshold:
-        return None
-    gap = (current.fetched_at - previous.fetched_at).total_seconds()
-    return RuleViolation(
-        "R5",
-        delta,
-        rule.threshold,
-        severity_for(delta, rule.threshold),
-        f"Cap passé de {previous.heading:.0f}° à {current.heading:.0f}° en {gap:.0f} s "
-        f"(changement {delta:.0f}°, seuil {rule.threshold:.0f}°).",
-        previous.heading,
-    )
+    return _variation_rule("R5", "heading", R5_MESSAGE, current, previous, rule)
 
 
 CHECKS = {"R1": check_r1, "R2": check_r2, "R3": check_r3, "R4": check_r4, "R5": check_r5}
