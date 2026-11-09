@@ -1,7 +1,7 @@
 """Ingestion pipeline: persist observations and run the rules engine on each one."""
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -168,7 +168,15 @@ def ingest_batch(db: Session, observations: list[ObservationData]) -> IngestResu
     return ingestor.result
 
 
-def history_window(hours: int) -> datetime:
-    from app.models import utcnow
+def recent_by_aircraft(db: Session, limit: int = 20000) -> dict[str, list[Observation]]:
+    """The `limit` most recent observations, grouped by aircraft in chronological order.
 
-    return utcnow() - timedelta(hours=hours)
+    Used to fit and compare the anomaly detector on the recent history of the fleet.
+    """
+    recent = db.scalars(
+        select(Observation).order_by(Observation.fetched_at.desc()).limit(limit)
+    ).all()
+    by_aircraft: dict[str, list[Observation]] = {}
+    for obs in sorted(recent, key=lambda o: (o.fetched_at, o.id)):
+        by_aircraft.setdefault(obs.icao24, []).append(obs)
+    return by_aircraft
