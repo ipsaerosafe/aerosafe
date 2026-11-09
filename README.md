@@ -4,7 +4,7 @@ Application web intelligente de **surveillance et d'analyse des données aérona
 
 Rechercher un aéronef, consulter ses paramètres de vol, reconstruire et afficher sa trajectoire sur une carte, détecter des comportements inhabituels (règles métier R1–R5 + détecteur d'anomalies statistique), générer et enregistrer des alertes, superviser le tout depuis un dashboard.
 
-Stack : Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 (SQLite en dev/tests) · JWT (PyJWT) + PBKDF2 · front vanilla JS · Leaflet · Chart.js (embarqués localement, sans CDN) · pytest · ruff · Docker · GitHub Actions.
+Stack : Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 (SQLite en dev/tests) · JWT (PyJWT) + PBKDF2 · front vanilla JS · Leaflet · Chart.js (embarqués localement) · CesiumJS (globe 3D, via CDN) · pytest · ruff · Docker · GitHub Actions.
 
 ## Démarrage rapide (Docker)
 
@@ -70,6 +70,28 @@ python scripts/load_dataset.py --max-rows 200000                             # s
 
 - `python scripts/poll_opensky.py --minutes 10 --interval 15` : interroge l'API live toutes les 15 s pour construire un historique local ;
 - simulateur intégré (`POST /api/ingest/simulate`) : trafic **synthétique** avec anomalies injectées. Ces données sont toujours étiquetées `source: "simulation"` et ne sont jamais présentées comme provenant d'OpenSky.
+
+## Carte 2D, globe 3D et photos
+
+L'onglet **Carte & recherche** s'ouvre sur le **globe 3D** (vue par défaut) ; un sélecteur en haut à droite permet de passer à la **carte 2D**.
+
+- **Globe 3D** : CesiumJS, imagerie satellite et relief Cesium ion. Les avions sont des **modèles 3D** (glTF, `app/static/models/cesium-air.glb`) orientés selon leur cap et placés à leur altitude ; contour blanc = sélectionné, rouge = alerte. La trajectoire sélectionnée est tracée en 3D avec les points d'alerte. Navigation : glisser = se déplacer, molette ou clic droit = zoom, Ctrl + glisser ou clic molette = incliner. Cesium est chargé depuis `cesium.com` (connexion requise) ; en cas d'échec la carte 2D reste utilisable.
+- **Carte 2D** : Leaflet, embarqué localement (hors fond OpenStreetMap, fonctionne hors-ligne).
+
+```bash
+CESIUM_ION_TOKEN=...     # jeton gratuit : https://cesium.com/ion/tokens (sans jeton : fond OpenStreetMap, sans relief)
+PHOTO_API_CONTACT=...    # ajouté au User-Agent des requêtes Planespotters
+```
+
+Le jeton Cesium est un jeton navigateur public, servi par `GET /api/config`.
+
+**Trafic en direct** : la carte se rafraîchit toute les 10 s ; `AUTO_INGEST=1` (et `AUTO_INGEST_INTERVAL`) fait ingérer OpenSky en arrière-plan côté serveur. Les avions sont colorés par altitude (jaune bas → violet haut), rouge = alerte. Les modèles 3D s'affichent pour l'avion sélectionné ou sous ~450 km d'altitude de caméra.
+
+**Photos d'avions** : à la sélection d'un aéronef, `GET /api/aircraft/{icao24}/photo` interroge l'API publique [Planespotters](https://www.planespotters.net/photo/api) (sans clé, résultat mis en cache) et le panneau de détail affiche la photo avec son crédit. Les avions simulés ont des codes ICAO24 fictifs : seuls les vrais avions (OpenSky) ont une photo.
+
+Le modèle d'avion est l'exemple « Cesium Air » de CesiumJS (Apache-2.0 pour CesiumJS ; vérifier la licence du modèle avant diffusion).
+
+**Logo** : `app/static/img/logo.svg` (aussi utilisé comme favicon).
 
 ## Exigences → fonctionnalités
 
