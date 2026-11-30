@@ -1,4 +1,4 @@
-"""Ingestion pipeline: persist observations and run the rules engine on each one."""
+"""Ingestion pipeline: persist observations and run the rules on each."""
 
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -29,7 +29,8 @@ class IngestResult:
 
 def load_rule_configs(db: Session) -> dict[str, RuleConfig]:
     return {
-        r.code: RuleConfig(r.code, r.threshold, r.enabled, r.unit) for r in db.scalars(select(Rule))
+        r.code: RuleConfig(r.code, r.threshold, r.enabled, r.unit)
+        for r in db.scalars(select(Rule))
     }
 
 
@@ -52,8 +53,9 @@ def to_data(obs: Observation) -> ObservationData:
 class Ingestor:
     """Stateful ingestor caching the previous observation per aircraft.
 
-    Call `add()` for each observation (in chronological order per aircraft), then
-    `db.commit()`. Rules are read once, so create a new Ingestor per batch.
+    Call `add()` for each observation (in chronological order per
+    aircraft), then `db.commit()`. Rules are read once, so create a new
+    Ingestor per batch.
     """
 
     def __init__(self, db: Session):
@@ -86,7 +88,9 @@ class Ingestor:
         return self._last_alert[key]
 
     def _upsert_aircraft(self, data: ObservationData) -> Aircraft:
-        aircraft = self._aircraft.get(data.icao24) or self.db.get(Aircraft, data.icao24)
+        aircraft = self._aircraft.get(data.icao24) or self.db.get(
+            Aircraft, data.icao24
+        )
         if aircraft is None:
             aircraft = Aircraft(
                 icao24=data.icao24,
@@ -134,9 +138,9 @@ class Ingestor:
             self.db.flush()  # need observation.id
         for violation in violations:
             last = self._get_last_alert(data.icao24, violation.rule_code)
-            if last is not None and abs((data.fetched_at - last).total_seconds()) < (
-                engine.ANTI_SPAM_SECONDS
-            ):
+            if last is not None and abs(
+                (data.fetched_at - last).total_seconds()
+            ) < (engine.ANTI_SPAM_SECONDS):
                 continue
             alert = Alert(
                 icao24=data.icao24,
@@ -151,16 +155,22 @@ class Ingestor:
             )
             self.db.add(alert)
             alerts.append(alert)
-            self._last_alert[(data.icao24, violation.rule_code)] = data.fetched_at
+            self._last_alert[(data.icao24, violation.rule_code)] = (
+                data.fetched_at
+            )
             self.result.alerts += 1
             code = violation.rule_code
-            self.result.alerts_by_rule[code] = self.result.alerts_by_rule.get(code, 0) + 1
+            self.result.alerts_by_rule[code] = (
+                self.result.alerts_by_rule.get(code, 0) + 1
+            )
 
         self._previous[data.icao24] = data
         return alerts
 
 
-def ingest_batch(db: Session, observations: list[ObservationData]) -> IngestResult:
+def ingest_batch(
+    db: Session, observations: list[ObservationData]
+) -> IngestResult:
     ingestor = Ingestor(db)
     for data in sorted(observations, key=lambda o: o.fetched_at):
         ingestor.add(data)
@@ -168,13 +178,18 @@ def ingest_batch(db: Session, observations: list[ObservationData]) -> IngestResu
     return ingestor.result
 
 
-def recent_by_aircraft(db: Session, limit: int = 20000) -> dict[str, list[Observation]]:
-    """The `limit` most recent observations, grouped by aircraft in chronological order.
+def recent_by_aircraft(
+    db: Session, limit: int = 20000
+) -> dict[str, list[Observation]]:
+    """Most recent observations, grouped by aircraft in chronological order.
 
-    Used to fit and compare the anomaly detector on the recent history of the fleet.
+    Used to fit and compare the anomaly detector on the recent history of
+    the fleet.
     """
     recent = db.scalars(
-        select(Observation).order_by(Observation.fetched_at.desc()).limit(limit)
+        select(Observation)
+        .order_by(Observation.fetched_at.desc())
+        .limit(limit)
     ).all()
     by_aircraft: dict[str, list[Observation]] = {}
     for obs in sorted(recent, key=lambda o: (o.fetched_at, o.id)):

@@ -1,14 +1,17 @@
 """AeroSafe business rules R1-R5.
 
 Pure functions: no database access. Each rule compares the current observation
-with the previous observation of the same aircraft and returns a violation or None.
+with the previous observation of the same aircraft and returns a violation
+or None.
 """
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
-MAX_GAP_SECONDS = 15 * 60  # R3-R5 only compare observations less than 15 min apart
+MAX_GAP_SECONDS = (
+    15 * 60
+)  # R3-R5 only compare observations less than 15 min apart
 ANTI_SPAM_SECONDS = 60  # at most one alert per aircraft and rule per 60 s
 
 
@@ -64,8 +67,8 @@ DEFAULT_RULES: dict[str, dict] = {
     },
     "R3": {
         "name": "Variation importante d'altitude",
-        "description": "Écart d'altitude barométrique trop important entre deux "
-        "observations consécutives (< 15 min).",
+        "description": "Écart d'altitude barométrique trop important entre "
+        "deux observations consécutives (< 15 min).",
         "threshold": 1000.0,
         "unit": "m",
     },
@@ -78,8 +81,8 @@ DEFAULT_RULES: dict[str, dict] = {
     },
     "R5": {
         "name": "Changement important de direction",
-        "description": "Changement de cap trop important entre deux observations "
-        "consécutives (< 15 min), calcul circulaire.",
+        "description": "Changement de cap trop important entre deux "
+        "observations consécutives (< 15 min), calcul circulaire.",
         "threshold": 45.0,
         "unit": "°",
     },
@@ -110,14 +113,17 @@ def _age_seconds(reference: datetime, past: datetime | None) -> float | None:
     return (reference - past).total_seconds()
 
 
-def comparable(current: ObservationData, previous: ObservationData | None) -> bool:
-    """True if both observations can be compared by the variation rules R3-R5."""
+def comparable(
+    current: ObservationData, previous: ObservationData | None
+) -> bool:
+    """True if the variation rules R3-R5 can compare both observations."""
     if previous is None:
         return False
     gap = (current.fetched_at - previous.fetched_at).total_seconds()
     if not 0 < gap < MAX_GAP_SECONDS:
         return False
-    # Taxiing aircraft legitimately turn and accelerate: no in-flight variation rules.
+    # Taxiing aircraft legitimately turn and accelerate: no in-flight
+    # variation rules.
     return not (current.on_ground and previous.on_ground)
 
 
@@ -148,35 +154,63 @@ R5_MESSAGE = (
 )
 
 
-def _age_rule(code, field, message, current, previous, rule) -> RuleViolation | None:
-    """R1/R2: the timestamp `field` is too old compared with the observation time."""
+def _age_rule(
+    code, field, message, current, previous, rule
+) -> RuleViolation | None:
+    """R1/R2: the timestamp `field` is too old at observation time."""
     age = _age_seconds(current.fetched_at, getattr(current, field))
     if age is None or age <= rule.threshold:
         return None
-    prev_age = _age_seconds(previous.fetched_at, getattr(previous, field)) if previous else None
-    text = message.format(value=age, prev=_fmt(prev_age), threshold=rule.threshold)
+    prev_age = (
+        _age_seconds(previous.fetched_at, getattr(previous, field))
+        if previous
+        else None
+    )
+    text = message.format(
+        value=age, prev=_fmt(prev_age), threshold=rule.threshold
+    )
     return RuleViolation(
-        code, age, rule.threshold, severity_for(age, rule.threshold), text, prev_age
+        code,
+        age,
+        rule.threshold,
+        severity_for(age, rule.threshold),
+        text,
+        prev_age,
     )
 
 
-def _variation_rule(code, field, message, current, previous, rule) -> RuleViolation | None:
-    """R3/R4/R5: `field` changed too much between two consecutive observations."""
+def _variation_rule(
+    code, field, message, current, previous, rule
+) -> RuleViolation | None:
+    """R3/R4/R5: `field` changed too much between two observations."""
     if not comparable(current, previous):
         return None
     before, after = getattr(previous, field), getattr(current, field)
     if before is None or after is None:
         return None
     # Headings are circular: 350° -> 10° is a 20° turn, not 340°.
-    delta = heading_delta(after, before) if field == "heading" else abs(after - before)
+    delta = (
+        heading_delta(after, before)
+        if field == "heading"
+        else abs(after - before)
+    )
     if delta <= rule.threshold:
         return None
     gap = (current.fetched_at - previous.fetched_at).total_seconds()
     text = message.format(
-        before=before, after=after, gap=gap, value=delta, threshold=rule.threshold
+        before=before,
+        after=after,
+        gap=gap,
+        value=delta,
+        threshold=rule.threshold,
     )
     return RuleViolation(
-        code, delta, rule.threshold, severity_for(delta, rule.threshold), text, before
+        code,
+        delta,
+        rule.threshold,
+        severity_for(delta, rule.threshold),
+        text,
+        before,
     )
 
 
@@ -185,22 +219,36 @@ def check_r1(current, previous, rule: RuleConfig) -> RuleViolation | None:
 
 
 def check_r2(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    return _age_rule("R2", "time_position", R2_MESSAGE, current, previous, rule)
+    return _age_rule(
+        "R2", "time_position", R2_MESSAGE, current, previous, rule
+    )
 
 
 def check_r3(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    return _variation_rule("R3", "baro_altitude", R3_MESSAGE, current, previous, rule)
+    return _variation_rule(
+        "R3", "baro_altitude", R3_MESSAGE, current, previous, rule
+    )
 
 
 def check_r4(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    return _variation_rule("R4", "velocity", R4_MESSAGE, current, previous, rule)
+    return _variation_rule(
+        "R4", "velocity", R4_MESSAGE, current, previous, rule
+    )
 
 
 def check_r5(current, previous, rule: RuleConfig) -> RuleViolation | None:
-    return _variation_rule("R5", "heading", R5_MESSAGE, current, previous, rule)
+    return _variation_rule(
+        "R5", "heading", R5_MESSAGE, current, previous, rule
+    )
 
 
-CHECKS = {"R1": check_r1, "R2": check_r2, "R3": check_r3, "R4": check_r4, "R5": check_r5}
+CHECKS = {
+    "R1": check_r1,
+    "R2": check_r2,
+    "R3": check_r3,
+    "R4": check_r4,
+    "R5": check_r5,
+}
 
 
 def default_rule_configs() -> dict[str, RuleConfig]:

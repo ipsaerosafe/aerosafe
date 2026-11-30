@@ -48,7 +48,10 @@ def haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 6_371_000.0
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dp, dl = p2 - p1, math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    a = (
+        math.sin(dp / 2) ** 2
+        + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    )
     return 2 * r * math.asin(math.sqrt(a))
 
 
@@ -56,12 +59,16 @@ def _alert_counts(db: Session, icaos: list[str]) -> dict[str, int]:
     if not icaos:
         return {}
     rows = db.execute(
-        select(Alert.icao24, func.count()).where(Alert.icao24.in_(icaos)).group_by(Alert.icao24)
+        select(Alert.icao24, func.count())
+        .where(Alert.icao24.in_(icaos))
+        .group_by(Alert.icao24)
     )
     return dict(rows.all())
 
 
-def _last_observations(db: Session, icaos: list[str]) -> dict[str, Observation]:
+def _last_observations(
+    db: Session, icaos: list[str]
+) -> dict[str, Observation]:
     if not icaos:
         return {}
     latest = (
@@ -73,7 +80,8 @@ def _last_observations(db: Session, icaos: list[str]) -> dict[str, Observation]:
     rows = db.scalars(
         select(Observation).join(
             latest,
-            (Observation.icao24 == latest.c.icao24) & (Observation.fetched_at == latest.c.m),
+            (Observation.icao24 == latest.c.icao24)
+            & (Observation.fetched_at == latest.c.m),
         )
     )
     return {o.icao24: o for o in rows}
@@ -94,12 +102,18 @@ def _out(a: Aircraft, counts: dict, last: dict) -> AircraftOut:
 
 @router.get("", response_model=list[AircraftOut])
 def search_aircraft(
-    q: str | None = Query(None, description="ICAO24 or callsign (partial match)"),
+    q: str | None = Query(
+        None, description="ICAO24 or callsign (partial match)"
+    ),
     limit: int = Query(100, ge=1, le=2000),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
 ):
-    query = select(Aircraft).order_by(Aircraft.last_seen.desc(), Aircraft.icao24).limit(limit)
+    query = (
+        select(Aircraft)
+        .order_by(Aircraft.last_seen.desc(), Aircraft.icao24)
+        .limit(limit)
+    )
     if q and q.strip():
         term = f"%{q.strip().lower()}%"
         query = query.where(
@@ -122,9 +136,15 @@ def _get_or_404(db: Session, icao24: str) -> Aircraft:
 
 
 @router.get("/{icao24}", response_model=AircraftOut)
-def get_aircraft(icao24: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def get_aircraft(
+    icao24: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     a = _get_or_404(db, icao24)
-    return _out(a, _alert_counts(db, [a.icao24]), _last_observations(db, [a.icao24]))
+    return _out(
+        a, _alert_counts(db, [a.icao24]), _last_observations(db, [a.icao24])
+    )
 
 
 class PhotoOut(BaseModel):
@@ -136,7 +156,10 @@ class PhotoOut(BaseModel):
 
 @router.get("/{icao24}/photo", response_model=PhotoOut)
 def get_photo(icao24: str, _: User = Depends(get_current_user)):
-    """Airframe photo (Planespotters). Never fails: `available` is false when there is none."""
+    """Airframe photo from Planespotters.
+
+    Never fails: `available` is false when there is no photo.
+    """
     if not photos.is_icao24(icao24):
         raise HTTPException(422, "ICAO24 invalide")
     return PhotoOut(**(photos.lookup(icao24) or {"available": False}))
@@ -202,23 +225,34 @@ def get_trajectory(
     )
     altitudes = [p["altitude"] for p in points if p["altitude"] is not None]
     speeds = [p["speed"] for p in points if p["speed"] is not None]
-    duration = (points[-1]["t"] - points[0]["t"]).total_seconds() if len(points) > 1 else 0.0
+    duration = (
+        (points[-1]["t"] - points[0]["t"]).total_seconds()
+        if len(points) > 1
+        else 0.0
+    )
     stats = {
         "points": len(points),
         "duration_s": duration,
         "distance_km": round(distance / 1000, 2),
         "altitude_min": min(altitudes) if altitudes else None,
-        "altitude_avg": round(sum(altitudes) / len(altitudes), 1) if altitudes else None,
+        "altitude_avg": (
+            round(sum(altitudes) / len(altitudes), 1) if altitudes else None
+        ),
         "altitude_max": max(altitudes) if altitudes else None,
         "speed_avg": round(sum(speeds) / len(speeds), 1) if speeds else None,
         "speed_max": max(speeds) if speeds else None,
         "alert_observation_ids": sorted(p["id"] for p in points if p["alert"]),
     }
-    return {"icao24": a.icao24, "callsign": a.callsign, "points": points, "stats": stats}
+    return {
+        "icao24": a.icao24,
+        "callsign": a.callsign,
+        "points": points,
+        "stats": stats,
+    }
 
 
 def anomaly_scores(db: Session, icao24: str, limit: int = 2000) -> list[dict]:
-    """Score each observation of one aircraft against the fleet-wide fitted model."""
+    """Score each observation of one aircraft against the fleet model."""
     stored = _observations(db, icao24, limit)
     observations = [to_data(o) for o in stored]
     ids = [o.id for o in stored]
@@ -248,7 +282,11 @@ def _fleet_model(db: Session) -> anomaly.FittedModel:
 
 
 @router.get("/{icao24}/anomaly")
-def get_anomaly(icao24: str, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def get_anomaly(
+    icao24: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
     a = _get_or_404(db, icao24)
     scores = anomaly_scores(db, a.icao24)
     return {

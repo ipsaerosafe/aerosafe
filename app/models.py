@@ -2,7 +2,16 @@
 
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -35,12 +44,16 @@ class Aircraft(Base):
     first_seen: Mapped[datetime] = mapped_column(DateTime)
     last_seen: Mapped[datetime] = mapped_column(DateTime, index=True)
 
-    observations: Mapped[list["Observation"]] = relationship(back_populates="aircraft")
+    observations: Mapped[list["Observation"]] = relationship(
+        back_populates="aircraft"
+    )
 
 
 class Observation(Base):
     __tablename__ = "observations"
-    __table_args__ = (Index("ix_observations_icao24_fetched_at", "icao24", "fetched_at"),)
+    __table_args__ = (
+        Index("ix_observations_icao24_fetched_at", "icao24", "fetched_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     icao24: Mapped[str] = mapped_column(ForeignKey("aircraft.icao24"))
@@ -71,7 +84,11 @@ class Rule(Base):
 
 class Alert(Base):
     __tablename__ = "alerts"
-    __table_args__ = (Index("ix_alerts_icao24_rule_event", "icao24", "rule_code", "event_time"),)
+    __table_args__ = (
+        Index(
+            "ix_alerts_icao24_rule_event", "icao24", "rule_code", "event_time"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     icao24: Mapped[str] = mapped_column(ForeignKey("aircraft.icao24"))
@@ -82,7 +99,9 @@ class Alert(Base):
     observed_value: Mapped[float] = mapped_column(Float)
     threshold: Mapped[float] = mapped_column(Float)
     message: Mapped[str] = mapped_column(Text)
-    observation_id: Mapped[int | None] = mapped_column(ForeignKey("observations.id"), index=True)
+    observation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("observations.id"), index=True
+    )
     status: Mapped[str] = mapped_column(String(15), default="open", index=True)
 
     aircraft: Mapped[Aircraft] = relationship()

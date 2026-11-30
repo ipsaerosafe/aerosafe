@@ -10,7 +10,14 @@ from datetime import timedelta
 from app.models import utcnow
 from app.services.rules_engine import ObservationData
 
-COUNTRIES = ["France", "Germany", "Spain", "Italy", "United Kingdom", "Switzerland"]
+COUNTRIES = [
+    "France",
+    "Germany",
+    "Spain",
+    "Italy",
+    "United Kingdom",
+    "Switzerland",
+]
 PREFIXES = ["AFR", "DLH", "IBE", "EZY", "RYR", "BAW", "SWR", "VLG"]
 # Rough bounding box around metropolitan France (lat, lon)
 LAT_RANGE = (43.0, 50.0)
@@ -25,10 +32,10 @@ def simulate(
     anomaly_rate: float = 0.12,
     seed: int | None = None,
 ) -> list[ObservationData]:
-    """Generate `steps` observations for each of `n_aircraft` aircraft, ending now.
+    """Generate `steps` observations per aircraft, ending now.
 
-    Each step may inject one anomaly (altitude jump, speed jump, heading change,
-    stale contact, stale position) with probability `anomaly_rate`.
+    Each step may inject one anomaly (altitude jump, speed jump, heading
+    change, stale contact, stale position) with probability `anomaly_rate`.
     """
     rng = random.Random(seed)
     end = utcnow().replace(microsecond=0)
@@ -55,13 +62,20 @@ def simulate(
             altitude = max(500.0, altitude + rng.uniform(-60, 60))
 
             if step > 0 and rng.random() < anomaly_rate:
-                kind = rng.choice(["altitude", "speed", "heading", "contact", "position"])
+                kind = rng.choice(
+                    ["altitude", "speed", "heading", "contact", "position"]
+                )
                 if kind == "altitude":
                     altitude += rng.choice([-1, 1]) * rng.uniform(1200, 3600)
                 elif kind == "speed":
-                    speed = max(100.0, speed + rng.choice([-1, 1]) * rng.uniform(60, 170))
+                    speed = max(
+                        100.0,
+                        speed + rng.choice([-1, 1]) * rng.uniform(60, 170),
+                    )
                 elif kind == "heading":
-                    heading = (heading + rng.choice([-1, 1]) * rng.uniform(60, 150)) % 360
+                    heading = (
+                        heading + rng.choice([-1, 1]) * rng.uniform(60, 150)
+                    ) % 360
                 elif kind == "contact":
                     contact_age = rng.uniform(70, 200)
                 else:

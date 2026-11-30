@@ -38,7 +38,8 @@ Pour utiliser PostgreSQL en local : `DATABASE_URL=postgresql+psycopg://aerosafe:
 Qualité :
 
 ```bash
-ruff check . && ruff format --check .
+ruff check .          # lint (PEP 8, imports, bugs courants)
+black --check .       # formatage PEP 8, lignes de 79 caractères
 pytest --cov=app --cov-report=term-missing
 python scripts/ui_check.py http://localhost:8000 screenshots   # Playwright : captures de chaque onglet + erreurs console JS
 ```
