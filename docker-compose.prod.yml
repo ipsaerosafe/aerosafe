@@ -1,0 +1,21 @@
+# AeroSafe — surcharge pour le déploiement.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Aucun secret de démonstration n'est accepté : le démarrage échoue tant
+# que SECRET_KEY, les mots de passe PostgreSQL et ceux des comptes ne sont
+# pas définis dans .env. La base n'est pas exposée hors du réseau Docker.
+
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est obligatoire en production}
+
+  web:
+    environment:
+      ENVIRONMENT: production
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-aerosafe}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD est obligatoire en production}@db:5432/${POSTGRES_DB:-aerosafe}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY est obligatoire en production}
+      SEED_SUPERVISOR_PASSWORD: ${SEED_SUPERVISOR_PASSWORD:?SEED_SUPERVISOR_PASSWORD est obligatoire en production}
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?SEED_USER_PASSWORD est obligatoire en production}
+      AUTO_INGEST: ${AUTO_INGEST:-1}

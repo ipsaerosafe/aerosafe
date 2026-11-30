@@ -1,3 +1,13 @@
+# AeroSafe — services communs à tous les environnements.
+#
+#   Démo rapide      : docker compose up --build
+#   Développement    : docker compose -f docker-compose.yml \
+#                        -f docker-compose.dev.yml up --build
+#   Production       : docker compose -f docker-compose.yml \
+#                        -f docker-compose.prod.yml up -d --build
+#
+# Les valeurs ${VAR:-défaut} viennent du fichier .env (voir .env.example).
+
 services:
   db:
     image: postgres:16
@@ -15,7 +25,9 @@ services:
       retries: 10
 
   web:
-    build: .
+    build:
+      context: .
+      target: prod
     image: aerosafe:latest
     restart: unless-stopped
     depends_on:
@@ -33,6 +45,8 @@ services:
       OPENSKY_PASSWORD: ${OPENSKY_PASSWORD:-}
       OPENSKY_CLIENT_ID: ${OPENSKY_CLIENT_ID:-}
       OPENSKY_CLIENT_SECRET: ${OPENSKY_CLIENT_SECRET:-}
+      CESIUM_ION_TOKEN: ${CESIUM_ION_TOKEN:-}
+      PHOTO_API_CONTACT: ${PHOTO_API_CONTACT:-}
       AUTO_INGEST: ${AUTO_INGEST:-0}
     volumes:
       - ./data:/app/data
