@@ -1,11 +1,12 @@
 """Ingestion pipeline: persist observations and run the rules on each."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.domain.aeronef import Aeronef
 from app.models import Aircraft, Alert, Observation, Rule
 from app.services import rules_engine as engine
 from app.services.rules_engine import ObservationData, RuleConfig
@@ -16,6 +17,7 @@ class IngestResult:
     observations: int = 0
     aircraft: int = 0
     alerts: int = 0
+    rejected: int = 0
     alerts_by_rule: dict[str, int] = field(default_factory=dict)
 
     def as_dict(self) -> dict:
@@ -23,6 +25,7 @@ class IngestResult:
             "observations": self.observations,
             "aircraft": self.aircraft,
             "alerts": self.alerts,
+            "rejected": self.rejected,
             "alerts_by_rule": self.alerts_by_rule,
         }
 
@@ -114,6 +117,14 @@ class Ingestor:
         return aircraft
 
     def add(self, data: ObservationData) -> list[Alert]:
+        try:
+            aeronef = Aeronef(data.icao24, data.callsign, data.origin_country)
+        except ValueError:
+            # One unreadable transponder message must not stop a whole batch
+            # of thousands of rows: it is counted and skipped.
+            self.result.rejected += 1
+            return []
+        data = replace(data, icao24=aeronef.icao24, callsign=aeronef.indicatif)
         self._upsert_aircraft(data)
         previous = self._get_previous(data.icao24)
         observation = Observation(
