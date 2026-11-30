@@ -25,13 +25,31 @@ TAR_BLOCK = 512
 
 
 def build_url(date: str, hour: int) -> str:
+    """URL of one hour of the OpenSky state-vector samples.
+
+    Args:
+        date: day in ISO format, e.g. "2022-06-27".
+        hour: hour of the day, 0 to 23 (UTC).
+
+    Returns:
+        The .csv.tar URL on the OpenSky S3 bucket.
+    """
     return f"{BASE}/{date}/{hour:02d}/states_{date}-{hour:02d}.csv.tar"
 
 
 def download(url: str, dest: Path, max_mb: float) -> int:
     """Stream the tar and write its gzip CSV member to `dest`.
 
-    The tar header is skipped and the member is decompressed on the fly.
+    The tar header is skipped and the member is decompressed on the fly,
+    so only `max_mb` megabytes are ever downloaded.
+
+    Args:
+        url: archive URL (see build_url).
+        dest: output .csv.gz file.
+        max_mb: download limit in megabytes.
+
+    Returns:
+        Number of bytes of CSV written.
     """
     limit = int(max_mb * 1024 * 1024)
     written = 0
@@ -73,7 +91,11 @@ def download(url: str, dest: Path, max_mb: float) -> int:
 
 
 def trim_last_partial_line(path: Path) -> None:
-    """Drop the partial last line left by a truncated download."""
+    """Drop the partial last line left by a truncated download.
+
+    Args:
+        path: gzip CSV file, rewritten in place.
+    """
     tmp = path.with_suffix(".tmp")
     with gzip.open(path, "rb") as src, gzip.open(tmp, "wb") as dst:
         previous = None
@@ -88,6 +110,11 @@ def trim_last_partial_line(path: Path) -> None:
 
 
 def main() -> int:
+    """Parse the command line, download and trim the sample.
+
+    Returns:
+        Process exit code (0 on success).
+    """
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )

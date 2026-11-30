@@ -1,3 +1,5 @@
+"""Unit tests of the services: password hashing, simulator, anomaly AI."""
+
 from datetime import timedelta
 
 from app.domain.observation import ObservationData

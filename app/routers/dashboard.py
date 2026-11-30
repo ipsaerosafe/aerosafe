@@ -1,10 +1,11 @@
 """Supervision dashboard (supervisor only)."""
 
 from datetime import datetime, timedelta
+from typing import Any
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from app.database import get_db
 from app.deps import require_supervisor
@@ -18,7 +19,18 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 BUCKET_SECONDS = 300
 
 
-def _group_count(db: Session, column) -> dict[str, int]:
+def _group_count(
+    db: Session, column: InstrumentedAttribute[str]
+) -> dict[str, int]:
+    """Count alerts grouped by the values of one column.
+
+    Args:
+        db: database session.
+        column: the column to group by (e.g. `Alert.status`).
+
+    Returns:
+        Number of rows for each value of the column.
+    """
     return {
         k: v
         for k, v in db.execute(select(column, func.count()).group_by(column))
@@ -26,6 +38,14 @@ def _group_count(db: Session, column) -> dict[str, int]:
 
 
 def _bucket(t: datetime) -> datetime:
+    """Round a time down to the start of its `BUCKET_SECONDS` interval.
+
+    Args:
+        t: the time, naive (taken as UTC) or aware.
+
+    Returns:
+        The naive UTC start of the bucket containing `t`.
+    """
     epoch = (
         int(t.timestamp())
         if t.tzinfo
@@ -39,7 +59,17 @@ def _bucket(t: datetime) -> datetime:
 @router.get("/summary")
 def summary(
     db: Session = Depends(get_db), _: User = Depends(require_supervisor)
-):
+) -> dict[str, Any]:
+    """Aggregate the figures shown on the supervision dashboard.
+
+    Args:
+        db: database session.
+        _: authenticated supervisor (only checks the role).
+
+    Returns:
+        Totals, alert counts by rule, severity and status, a 5-minute
+        timeline, the most alerted aircraft and the latest alerts.
+    """
     by_status = _group_count(db, Alert.status)
     buckets: dict[datetime, int] = {}
     for (event_time,) in db.execute(select(Alert.event_time)):
@@ -90,11 +120,20 @@ def summary(
 @router.get("/ai-comparison")
 def ai_comparison(
     db: Session = Depends(get_db), _: User = Depends(require_supervisor)
-):
+) -> dict[str, Any]:
     """Compare rule-based alerts with the statistical anomaly detector.
 
     Both are evaluated on the same recent observations: an observation is
     "rules" if it raised at least one alert, "AI" if its score is >= 0.5.
+
+    Args:
+        db: database session.
+        _: authenticated supervisor (only checks the role).
+
+    Returns:
+        The number of observations, the threshold, the agreement counts
+        (`both`, `rules_only`, `ai_only`, `neither`) and the model
+        statistics.
     """
     rows_by_id: dict[int, dict] = {}
     for observations in recent_by_aircraft(db).values():

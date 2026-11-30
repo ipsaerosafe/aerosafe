@@ -1,3 +1,5 @@
+"""Integration tests of the HTTP API (FastAPI TestClient, SQLite)."""
+
 import csv
 import gzip
 from datetime import timedelta
