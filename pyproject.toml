@@ -1,0 +1,10 @@
+# Configuration des outils de qualité (Black, pytest).
+# Ruff est configuré dans ruff.toml.
+
+[tool.black]
+line-length = 79
+target-version = ["py312"]
+extend-exclude = "app/static/vendor|node_modules"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

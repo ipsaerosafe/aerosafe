@@ -24,8 +24,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
-      - name: Ruff
-        run: ruff check . && ruff format --check .
+      - name: Lint (Ruff)
+        run: ruff check .
+      - name: Format (Black, PEP 8 79 colonnes)
+        run: black --check --diff .
       - name: Pytest with coverage (min 85 %)
         run: pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=85
       - uses: actions/upload-artifact@v4
