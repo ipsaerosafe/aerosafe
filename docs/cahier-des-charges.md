@@ -60,7 +60,7 @@ L'inscription publique crée toujours un Utilisateur ; les comptes Superviseur s
 
 ## 4. Règles métier
 
-Fonctions pures dans `app/services/rules_engine.py`, évaluées à chaque observation ingérée par rapport à l'observation précédente du même aéronef.
+Une classe par règle dans `app/domain/regles.py` (sous-classes de `Regle`), évaluées par `MoteurRegles` (`app/domain/moteur.py`) à chaque observation ingérée, par rapport à l'observation précédente du même aéronef. Les seuils par défaut sont des constantes (`SEUIL_ALTITUDE`, `SEUIL_VITESSE`…) et les seuils effectifs sont lus dans la table `rules`.
 
 | Règle | Condition de déclenchement | Seuil |
 |---|---|---|
@@ -288,7 +288,7 @@ flowchart TB
 
 | Niveau | Contenu | Fichier |
 |---|---|---|
-| Unitaire — règles | franchissement du seuil, absence d'anomalie, cap circulaire (350→20), règle désactivée, observations non consécutives, criticité, valeurs manquantes, seuil personnalisé | `tests/test_rules_engine.py` |
+| Unitaire — règles | franchissement du seuil, absence d'anomalie, cap circulaire (350→20), règle désactivée, observations non consécutives, criticité, valeurs manquantes, seuil personnalisé | `tests/test_regles.py` |
 | Unitaire — services | hachage, simulateur déterministe, scores d'anomalie | `tests/test_services.py` |
 | Intégration (TestClient, SQLite temporaire) | authentification requise, 401/403 par rôle, inscription, parcours simuler → rechercher → trajectoire → alertes → acquittement → dashboard, changement de seuil, anti-spam, endpoints IA, OpenSky (succès, 429, 500, JSON invalide, réseau coupé), chargement de dataset | `tests/test_api.py` |
 | Bout en bout | captures Playwright de chaque onglet, absence d'erreur console JS, masquage des onglets Superviseur | `scripts/ui_check.py` |

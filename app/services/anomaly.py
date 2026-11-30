@@ -13,10 +13,10 @@ and use `-score_samples` normalised to [0, 1] instead of `score`.
 import statistics
 from dataclasses import dataclass
 
-from app.services.rules_engine import (
+from app.domain.observation import (
     ObservationData,
-    comparable,
-    heading_delta,
+    ecart_cap,
+    sont_comparables,
 )
 
 FEATURES = (
@@ -51,7 +51,7 @@ def features(
         f["position_age"] = (
             current.fetched_at - current.time_position
         ).total_seconds()
-    if comparable(current, previous):
+    if sont_comparables(current, previous):
         if (
             current.baro_altitude is not None
             and previous.baro_altitude is not None
@@ -62,7 +62,7 @@ def features(
         if current.velocity is not None and previous.velocity is not None:
             f["d_speed"] = abs(current.velocity - previous.velocity)
         if current.heading is not None and previous.heading is not None:
-            f["d_heading"] = heading_delta(current.heading, previous.heading)
+            f["d_heading"] = ecart_cap(current.heading, previous.heading)
     return f
 
 
