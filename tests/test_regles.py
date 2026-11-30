@@ -184,7 +184,9 @@ def test_str_d_une_regle():
     assert str(RegleVariationAltitude()) == (
         "R3 Variation importante d'altitude (> 1000 m)"
     )
-    assert str(RegleChangementCap(active=False)).endswith("[désactivée]")
+    assert str(RegleChangementCap(active=False)) == (
+        "R5 Changement important de direction (> 45°) [désactivée]"
+    )
 
 
 # --- Moteur et polymorphisme ---------------------------------------------
