@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
 
@@ -15,6 +16,20 @@ _PREFIX = "pbkdf2_sha256"
 
 
 def hash_password(password: str, iterations: int | None = None) -> str:
+    """Hash a password with PBKDF2-SHA256 and a random 16-byte salt.
+
+    The iteration count is stored in the hash, so it can be raised later
+    without invalidating existing passwords.
+
+    Args:
+        password: plain-text password.
+        iterations: PBKDF2 iteration count; defaults to the
+            `password_hash_iterations` setting.
+
+    Returns:
+        A string `pbkdf2_sha256$<iterations>$<salt>$<digest>` with the salt
+        and digest base64-encoded.
+    """
     iterations = iterations or get_settings().password_hash_iterations
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, iterations)
@@ -29,6 +44,18 @@ def hash_password(password: str, iterations: int | None = None) -> str:
 
 
 def verify_password(password: str, stored: str) -> bool:
+    """Check a password against a hash made by `hash_password`.
+
+    The digests are compared in constant time to avoid timing attacks.
+
+    Args:
+        password: plain-text password to check.
+        stored: stored hash string.
+
+    Returns:
+        True if the password matches; False otherwise, including when the
+        stored hash is malformed or uses another scheme.
+    """
     try:
         prefix, iterations, salt_b64, digest_b64 = stored.split("$")
     except ValueError:
@@ -37,11 +64,22 @@ def verify_password(password: str, stored: str) -> bool:
         return False
     salt = base64.b64decode(salt_b64)
     expected = base64.b64decode(digest_b64)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, int(iterations))
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode(), salt, int(iterations)
+    )
     return hmac.compare_digest(digest, expected)
 
 
 def create_access_token(username: str, role: str) -> str:
+    """Create a signed JWT access token for a user.
+
+    Args:
+        username: user login, stored as the `sub` claim.
+        role: user role, stored as the `role` claim.
+
+    Returns:
+        The encoded token, valid for `access_token_expire_minutes`.
+    """
     settings = get_settings()
     now = datetime.now(UTC)
     payload = {
@@ -53,6 +91,16 @@ def create_access_token(username: str, role: str) -> str:
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 
 
-def decode_access_token(token: str) -> dict:
-    """Raises jwt.PyJWTError if the token is invalid or expired."""
+def decode_access_token(token: str) -> dict[str, Any]:
+    """Decode and verify a JWT access token.
+
+    Args:
+        token: encoded JWT.
+
+    Returns:
+        The token claims (`sub`, `role`, `iat`, `exp`).
+
+    Raises:
+        jwt.PyJWTError: if the token is invalid or expired.
+    """
     return jwt.decode(token, get_settings().secret_key, algorithms=[ALGORITHM])

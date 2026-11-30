@@ -1,39 +1,88 @@
-"""Ingestion pipeline: persist observations and run the rules engine on each one."""
+"""Ingestion pipeline: persist observations and run the rules on each."""
 
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from dataclasses import dataclass, field, replace
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Aircraft, Alert, Observation, Rule
-from app.services import rules_engine as engine
-from app.services.rules_engine import ObservationData, RuleConfig
+from app.domain.aeronef import Aeronef
+from app.domain.alerte import Alerte
+from app.domain.depot import DepotAlertes
+from app.domain.moteur import MoteurRegles
+from app.domain.observation import ObservationData
+from app.domain.regles import Regle, regles_par_defaut
+from app.domain.service_alertes import ServiceAlertes
+from app.models import Aircraft, Observation, Rule
+from app.repositories.alertes import DepotAlertesSql
 
 
 @dataclass
 class IngestResult:
+    """Counters describing what an ingestion run did.
+
+    Attributes:
+        observations: observations stored.
+        aircraft: new aircraft created.
+        alerts: alerts stored (duplicates excluded).
+        rejected: observations skipped because their identity was invalid.
+        alerts_by_rule: number of stored alerts per rule code.
+    """
+
     observations: int = 0
     aircraft: int = 0
     alerts: int = 0
+    rejected: int = 0
     alerts_by_rule: dict[str, int] = field(default_factory=dict)
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
+        """Convert the counters into a JSON-serialisable mapping.
+
+        Returns:
+            The counters keyed by field name.
+        """
         return {
             "observations": self.observations,
             "aircraft": self.aircraft,
             "alerts": self.alerts,
+            "rejected": self.rejected,
             "alerts_by_rule": self.alerts_by_rule,
         }
 
 
-def load_rule_configs(db: Session) -> dict[str, RuleConfig]:
-    return {
-        r.code: RuleConfig(r.code, r.threshold, r.enabled, r.unit) for r in db.scalars(select(Rule))
-    }
+def load_rules(db: Session) -> list[Regle]:
+    """Build the rule objects with the thresholds stored in the database.
+
+    Only rules present in the `rules` table are returned, so a supervisor
+    keeps control of what runs.
+
+    Args:
+        db: open database session.
+
+    Returns:
+        One configured Regle per row of the `rules` table.
+    """
+    rows = {row.code: row for row in db.scalars(select(Rule))}
+    rules = []
+    for rule in regles_par_defaut():
+        row = rows.get(rule.code)
+        if row is None:
+            continue
+        rule.seuil = row.threshold
+        rule.active = row.enabled
+        rules.append(rule)
+    return rules
 
 
 def to_data(obs: Observation) -> ObservationData:
+    """Convert a stored observation back into the domain dataclass.
+
+    Args:
+        obs: ORM observation.
+
+    Returns:
+        The equivalent ObservationData, as the rules engine expects.
+    """
     return ObservationData(
         icao24=obs.icao24,
         fetched_at=obs.fetched_at,
@@ -52,19 +101,42 @@ def to_data(obs: Observation) -> ObservationData:
 class Ingestor:
     """Stateful ingestor caching the previous observation per aircraft.
 
-    Call `add()` for each observation (in chronological order per aircraft), then
-    `db.commit()`. Rules are read once, so create a new Ingestor per batch.
+    Call `add()` for each observation (in chronological order per
+    aircraft), then `db.commit()`. Rules are read once, so create a new
+    Ingestor per batch.
     """
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, depot: DepotAlertes | None = None) -> None:
+        """Load the rules and prepare the caches.
+
+        Args:
+            db: open database session, used for every write.
+            depot: alert repository; defaults to the SQL implementation
+                bound to `db`.
+        """
         self.db = db
-        self.rules = load_rule_configs(db)
+        self.engine = MoteurRegles(load_rules(db))
+        # The alert service only knows the DepotAlertes interface: the SQL
+        # implementation is the default, tests may pass another one.
+        if depot is None:
+            depot = DepotAlertesSql(db)
+        self.alerts = ServiceAlertes(depot)
         self.result = IngestResult()
         self._previous: dict[str, ObservationData | None] = {}
-        self._last_alert: dict[tuple[str, str], datetime | None] = {}
         self._aircraft: dict[str, Aircraft] = {}
 
     def _get_previous(self, icao24: str) -> ObservationData | None:
+        """Return the latest known observation of an aircraft.
+
+        The database is queried only on the first call per aircraft; the
+        cache is then kept up to date by `add`.
+
+        Args:
+            icao24: aircraft address.
+
+        Returns:
+            The previous observation, or None for an unknown aircraft.
+        """
         if icao24 not in self._previous:
             last = self.db.scalar(
                 select(Observation)
@@ -75,18 +147,21 @@ class Ingestor:
             self._previous[icao24] = to_data(last) if last else None
         return self._previous[icao24]
 
-    def _get_last_alert(self, icao24: str, code: str) -> datetime | None:
-        key = (icao24, code)
-        if key not in self._last_alert:
-            self._last_alert[key] = self.db.scalar(
-                select(func.max(Alert.event_time)).where(
-                    Alert.icao24 == icao24, Alert.rule_code == code
-                )
-            )
-        return self._last_alert[key]
-
     def _upsert_aircraft(self, data: ObservationData) -> Aircraft:
-        aircraft = self._aircraft.get(data.icao24) or self.db.get(Aircraft, data.icao24)
+        """Create the aircraft or refresh its identity and seen times.
+
+        Observations may arrive out of order (datasets), so both
+        `first_seen` and `last_seen` are widened rather than overwritten.
+
+        Args:
+            data: observation of the aircraft.
+
+        Returns:
+            The created or updated Aircraft (added to the session).
+        """
+        aircraft = self._aircraft.get(data.icao24) or self.db.get(
+            Aircraft, data.icao24
+        )
         if aircraft is None:
             aircraft = Aircraft(
                 icao24=data.icao24,
@@ -109,7 +184,24 @@ class Ingestor:
         self._aircraft[data.icao24] = aircraft
         return aircraft
 
-    def add(self, data: ObservationData) -> list[Alert]:
+    def add(self, data: ObservationData) -> list[Alerte]:
+        """Store one observation and the alerts its rules raise.
+
+        Args:
+            data: observation to ingest.
+
+        Returns:
+            The alerts actually stored (duplicates excluded); empty if the
+            observation was rejected.
+        """
+        try:
+            aeronef = Aeronef(data.icao24, data.callsign, data.origin_country)
+        except ValueError:
+            # One unreadable transponder message must not stop a whole batch
+            # of thousands of rows: it is counted and skipped.
+            self.result.rejected += 1
+            return []
+        data = replace(data, icao24=aeronef.icao24, callsign=aeronef.indicatif)
         self._upsert_aircraft(data)
         previous = self._get_previous(data.icao24)
         observation = Observation(
@@ -128,39 +220,36 @@ class Ingestor:
         self.db.add(observation)
         self.result.observations += 1
 
-        alerts: list[Alert] = []
-        violations = engine.evaluate(data, previous, self.rules)
-        if violations:
+        alertes = self.engine.evaluer(data, previous)
+        if alertes:
             self.db.flush()  # need observation.id
-        for violation in violations:
-            last = self._get_last_alert(data.icao24, violation.rule_code)
-            if last is not None and abs((data.fetched_at - last).total_seconds()) < (
-                engine.ANTI_SPAM_SECONDS
-            ):
-                continue
-            alert = Alert(
-                icao24=data.icao24,
-                rule_code=violation.rule_code,
-                severity=violation.severity,
-                event_time=data.fetched_at,
-                observed_value=violation.observed_value,
-                threshold=violation.threshold,
-                message=violation.message,
-                observation_id=observation.id,
-                status="open",
-            )
-            self.db.add(alert)
-            alerts.append(alert)
-            self._last_alert[(data.icao24, violation.rule_code)] = data.fetched_at
+        saved = self.alerts.traiter(alertes, observation.id)
+        for alerte in saved:
+            code = alerte.code_regle
             self.result.alerts += 1
-            code = violation.rule_code
-            self.result.alerts_by_rule[code] = self.result.alerts_by_rule.get(code, 0) + 1
+            self.result.alerts_by_rule[code] = (
+                self.result.alerts_by_rule.get(code, 0) + 1
+            )
 
         self._previous[data.icao24] = data
-        return alerts
+        return saved
 
 
-def ingest_batch(db: Session, observations: list[ObservationData]) -> IngestResult:
+def ingest_batch(
+    db: Session, observations: list[ObservationData]
+) -> IngestResult:
+    """Ingest a batch of observations and commit it.
+
+    Observations are sorted by time first, as the rules compare each one
+    with the previous observation of the same aircraft.
+
+    Args:
+        db: open database session.
+        observations: observations to ingest, in any order.
+
+    Returns:
+        Counters of what was ingested.
+    """
     ingestor = Ingestor(db)
     for data in sorted(observations, key=lambda o: o.fetched_at):
         ingestor.add(data)
@@ -168,7 +257,27 @@ def ingest_batch(db: Session, observations: list[ObservationData]) -> IngestResu
     return ingestor.result
 
 
-def history_window(hours: int) -> datetime:
-    from app.models import utcnow
+def recent_by_aircraft(
+    db: Session, limit: int = 20000
+) -> dict[str, list[Observation]]:
+    """Most recent observations, grouped by aircraft in chronological order.
 
-    return utcnow() - timedelta(hours=hours)
+    Used to fit and compare the anomaly detector on the recent history of
+    the fleet.
+
+    Args:
+        db: open database session.
+        limit: maximum number of observations read, newest first.
+
+    Returns:
+        The observations keyed by ICAO24 address, oldest first.
+    """
+    recent = db.scalars(
+        select(Observation)
+        .order_by(Observation.fetched_at.desc())
+        .limit(limit)
+    ).all()
+    by_aircraft: dict[str, list[Observation]] = {}
+    for obs in sorted(recent, key=lambda o: (o.fetched_at, o.id)):
+        by_aircraft.setdefault(obs.icao24, []).append(obs)
+    return by_aircraft

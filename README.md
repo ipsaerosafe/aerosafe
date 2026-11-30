@@ -4,7 +4,7 @@ Application web intelligente de **surveillance et d'analyse des données aérona
 
 Rechercher un aéronef, consulter ses paramètres de vol, reconstruire et afficher sa trajectoire sur une carte, détecter des comportements inhabituels (règles métier R1–R5 + détecteur d'anomalies statistique), générer et enregistrer des alertes, superviser le tout depuis un dashboard.
 
-Stack : Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 (SQLite en dev/tests) · JWT (PyJWT) + PBKDF2 · front vanilla JS · Leaflet · Chart.js (embarqués localement, sans CDN) · pytest · ruff · Docker · GitHub Actions.
+Stack : Python 3.12 · FastAPI · SQLAlchemy 2 · PostgreSQL 16 (SQLite en dev/tests) · JWT (PyJWT) + PBKDF2 · front vanilla JS · Leaflet · Chart.js (embarqués localement) · CesiumJS (globe 3D, via CDN) · pytest · ruff · Docker · GitHub Actions.
 
 ## Démarrage rapide (Docker)
 
@@ -24,6 +24,23 @@ Comptes surchargeables via `SEED_*` (voir `.env.example`). L'inscription publiqu
 
 Premier usage : connectez-vous en superviseur → onglet **Dashboard** → **Simuler du trafic** (fonctionne hors-ligne), puis retournez sur **Carte & recherche**.
 
+## Environnements Docker
+
+Le `Dockerfile` a trois étapes : `base` (dépendances), `dev` et `prod`. `docker-compose.yml` décrit les services communs ; un fichier de surcharge choisit l'environnement.
+
+| | Développement | Production |
+|---|---|---|
+| Commande | `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` | `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build` |
+| Image | `dev` : + pytest, ruff, black | `prod` : code copié, utilisateur non-root, healthcheck |
+| Code | dépôt monté dans le conteneur, `uvicorn --reload` | figé dans l'image |
+| PostgreSQL | publié sur l'hôte (`DB_PORT`, 5432) | interne au réseau Docker |
+| Secrets | valeurs de démonstration acceptées | `SECRET_KEY`, `POSTGRES_PASSWORD`, `SEED_*_PASSWORD` **obligatoires** (démarrage refusé sinon) |
+| Ingestion OpenSky auto | désactivée | activée (`AUTO_INGEST=1`) |
+
+Tests dans le conteneur de dev : `docker compose -f docker-compose.yml -f docker-compose.dev.yml exec web pytest`.
+
+`docker compose up` seul reste la démo rapide (image `prod`, secrets de démonstration, avertissement au démarrage).
+
 ## Mode développement
 
 ```bash
@@ -38,7 +55,8 @@ Pour utiliser PostgreSQL en local : `DATABASE_URL=postgresql+psycopg://aerosafe:
 Qualité :
 
 ```bash
-ruff check . && ruff format --check .
+ruff check .          # lint (PEP 8, imports, bugs courants)
+black --check .       # formatage PEP 8, lignes de 79 caractères
 pytest --cov=app --cov-report=term-missing
 python scripts/ui_check.py http://localhost:8000 screenshots   # Playwright : captures de chaque onglet + erreurs console JS
 ```
@@ -71,6 +89,28 @@ python scripts/load_dataset.py --max-rows 200000                             # s
 - `python scripts/poll_opensky.py --minutes 10 --interval 15` : interroge l'API live toutes les 15 s pour construire un historique local ;
 - simulateur intégré (`POST /api/ingest/simulate`) : trafic **synthétique** avec anomalies injectées. Ces données sont toujours étiquetées `source: "simulation"` et ne sont jamais présentées comme provenant d'OpenSky.
 
+## Carte 2D, globe 3D et photos
+
+L'onglet **Carte & recherche** s'ouvre sur le **globe 3D** (vue par défaut) ; un sélecteur en haut à droite permet de passer à la **carte 2D**.
+
+- **Globe 3D** : CesiumJS, imagerie satellite et relief Cesium ion. Les avions sont des **modèles 3D** (glTF, `app/static/models/cesium-air.glb`) orientés selon leur cap et placés à leur altitude ; contour blanc = sélectionné, rouge = alerte. La trajectoire sélectionnée est tracée en 3D avec les points d'alerte. Navigation : glisser = se déplacer, molette ou clic droit = zoom, Ctrl + glisser ou clic molette = incliner. Cesium est chargé depuis `cesium.com` (connexion requise) ; en cas d'échec la carte 2D reste utilisable.
+- **Carte 2D** : Leaflet, embarqué localement (hors fond OpenStreetMap, fonctionne hors-ligne).
+
+```bash
+CESIUM_ION_TOKEN=...     # jeton gratuit : https://cesium.com/ion/tokens (sans jeton : fond OpenStreetMap, sans relief)
+PHOTO_API_CONTACT=...    # ajouté au User-Agent des requêtes Planespotters
+```
+
+Le jeton Cesium est un jeton navigateur public, servi par `GET /api/config`.
+
+**Trafic en direct** : la carte se rafraîchit toute les 10 s ; `AUTO_INGEST=1` (et `AUTO_INGEST_INTERVAL`) fait ingérer OpenSky en arrière-plan côté serveur. Les avions sont colorés par altitude (jaune bas → violet haut), rouge = alerte. Les modèles 3D s'affichent pour l'avion sélectionné ou sous ~450 km d'altitude de caméra.
+
+**Photos d'avions** : à la sélection d'un aéronef, `GET /api/aircraft/{icao24}/photo` interroge l'API publique [Planespotters](https://www.planespotters.net/photo/api) (sans clé, résultat mis en cache) et le panneau de détail affiche la photo avec son crédit. Les avions simulés ont des codes ICAO24 fictifs : seuls les vrais avions (OpenSky) ont une photo.
+
+Le modèle d'avion est l'exemple « Cesium Air » de CesiumJS (Apache-2.0 pour CesiumJS ; vérifier la licence du modèle avant diffusion).
+
+**Logo** : `app/static/img/logo.svg` (aussi utilisé comme favicon).
+
 ## Exigences → fonctionnalités
 
 | Exigence de la fiche projet | Réalisation |
@@ -78,7 +118,7 @@ python scripts/load_dataset.py --max-rows 200000                             # s
 | Rechercher et consulter un aéronef | `GET /api/aircraft?q=` (ICAO24 ou indicatif), onglet « Carte & recherche » |
 | Analyser observations et paramètres de vol | `GET /api/aircraft/{icao24}/observations`, panneau détail (altitude, vitesse, cap, vitesse verticale) |
 | Reconstruire et visualiser la trajectoire | `GET /api/aircraft/{icao24}/trajectory` (points + stats), polyligne Leaflet, points d'alerte en rouge |
-| Détecter des comportements inhabituels | `app/services/rules_engine.py` (R1–R5) + `app/services/anomaly.py` (IA) |
+| Détecter des comportements inhabituels | `app/domain/regles.py` (R1–R5) + `app/domain/moteur.py` + `app/services/anomaly.py` (IA) |
 | Générer et enregistrer des alertes | table `alerts`, anti-spam 60 s, criticité medium/high/critical, message explicatif |
 | Dashboard de supervision | `GET /api/dashboard/summary`, onglet Dashboard (KPI, barres par règle, chronologie 5 min, top 5, dernières alertes) |
 | Analyse de données aéronautiques et géospatiales | distance haversine, stats altitude/vitesse, carte |
@@ -114,24 +154,38 @@ app/
   security.py        PBKDF2 + JWT
   deps.py            utilisateur courant, contrôle de rôle
   routers/           auth, aircraft, alerts, rules, dashboard, ingest
-  services/          rules_engine, ingest, opensky, dataset, simulator, anomaly
+  domain/            Aeronef, Alerte, Regle (R1–R5), MoteurRegles, ServiceAlertes,
+                     interface DepotAlertes — sans base ni API
+  repositories/      DepotAlertesSql (implémentation SQLAlchemy)
+  services/          ingest, opensky, dataset, simulator, anomaly
   static/            index.html, css/, js/, vendor/ (Leaflet, Chart.js)
 scripts/             download_dataset, load_dataset, poll_opensky, vendor_assets.sh, ui_check
-tests/               tests unitaires des règles + tests d'intégration (TestClient)
+tests/               unitaires (domaine, règles, alertes) + intégration (TestClient)
 docs/                cahier-des-charges.md
 .github/workflows/   ci.yml
-Dockerfile · docker-compose.yml · .env.example · ruff.toml
+Dockerfile · docker-compose{,.dev,.prod}.yml · .env.example · ruff.toml · pyproject.toml
+CHANGELOG.md
 ```
+
+## Conception et conventions de code
+
+- **Domaine sans dépendance technique** (`app/domain/`) : `Aeronef`, `Alerte`, `Regle` et ses sous-classes, `MoteurRegles`, `ServiceAlertes`, interface `DepotAlertes`. Nommé en français, comme la fiche projet ; l'infrastructure (API, base, services) est en anglais.
+- **Encapsulation** : attributs privés, modification par des méthodes qui valident (`Alerte(seuil=0)` ou `regle.seuil = -5` lèvent `ValueError`).
+- **Héritage et polymorphisme** : `Regle` (abstraite) → `RegleAnciennete` (R1, R2) / `RegleVariation` (R3, R4, R5). Le moteur appelle `evaluer()` sans connaître la règle.
+- **SOLID** : une règle R6 = une nouvelle classe, sans modifier le moteur ; `ServiceAlertes` dépend de l'abstraction `DepotAlertes`, l'implémentation SQL est injectée. Diagrammes de classes, séquence et composants : [docs/cahier-des-charges.md](docs/cahier-des-charges.md#5-diagrammes-uml).
+- **PEP 8 / PEP 257** : Black (79 caractères), Ruff (pycodestyle, nommage, docstrings Google avec `Args`/`Returns`, annotations de type), vérifiés en CI.
+- **Seuils paramétrables** : constantes par défaut (`SEUIL_ALTITUDE`…), valeurs effectives en base et modifiables par un superviseur.
 
 ## Workflow Git
 
-- `main` : code stable et livrable (publie l'image Docker) ; `develop` : intégration ; branches `feature/*` fusionnées dans `develop` par pull request.
-- Commits conventionnels (`feat:`, `fix:`, `build:`, `docs:`, `test:`…).
-- Tags : `v0.1` (API + règles) · `v0.2` (interface) · `v0.3` (Docker / CI) · `v1.0` (IA + documentation).
+- `main` : code stable et livrable (publie l'image Docker) ; `develop` : intégration.
+- Une branche par sujet (`feature/*`, `docs/*`, `chore/*`), fusionnée dans `develop` par **pull request** après CI verte et relecture ; `develop` est fusionné dans `main` à chaque version.
+- Commits conventionnels (`feat:`, `fix:`, `refactor:`, `build:`, `docs:`, `test:`…), un changement logique par commit.
+- Tags : `v0.1` (API + règles) · `v0.2` (interface) · `v0.3` (Docker / CI) · `v1.0` (IA + documentation) · `v2.0` (refonte objet, PEP 8 / 257, environnements Docker). Détail dans [CHANGELOG.md](CHANGELOG.md).
 
 ## CI/CD (GitHub Actions)
 
-`ruff` → `pytest --cov` (seuil 85 %) → build Docker + test de fumée sur `/api/health` → publication de l'image sur GHCR (`ghcr.io/<owner>/<repo>`) sur `main`.
+`ruff check` → `black --check` → `pytest --cov` (seuil 85 %) → validation des fichiers compose dev/prod → build des images `dev` et `prod` → test de fumée sur `/api/health` → publication de l'image sur GHCR (`ghcr.io/<owner>/<repo>`) sur `main`.
 
 ## Checklist sécurité
 
@@ -140,6 +194,8 @@ Dockerfile · docker-compose.yml · .env.example · ruff.toml
 - [x] Inscription publique limitée au rôle Utilisateur (le champ `role` envoyé est ignoré)
 - [x] Requêtes SQL paramétrées via SQLAlchemy ; sorties HTML échappées côté front
 - [x] Conteneur exécuté par un utilisateur non-root, healthcheck, secrets via variables d'environnement
+- [x] `POST /api/ingest/dataset` ne lit que des fichiers du dossier `data/` (nom de fichier, pas de chemin libre)
+- [x] En production, un avertissement est journalisé au démarrage si `SECRET_KEY` ou le mot de passe superviseur de démonstration n'ont pas été changés
 - [ ] **À faire avant production** : changer `SECRET_KEY` et les comptes de démonstration, servir derrière HTTPS, ajouter une limitation de débit sur `/auth/login`, envisager un jeton en cookie `HttpOnly` plutôt que `localStorage`
 
 ## Limites connues

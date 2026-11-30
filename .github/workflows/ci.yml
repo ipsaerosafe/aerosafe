@@ -24,8 +24,10 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: pip install -r requirements-dev.txt
-      - name: Ruff
-        run: ruff check . && ruff format --check .
+      - name: Lint (Ruff)
+        run: ruff check .
+      - name: Format (Black, PEP 8 79 colonnes)
+        run: black --check --diff .
       - name: Pytest with coverage (min 85 %)
         run: pytest --cov=app --cov-report=term-missing --cov-report=xml --cov-fail-under=85
       - uses: actions/upload-artifact@v4
@@ -43,10 +45,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
-      - name: Build image
+      - name: Check the compose files (dev and prod)
+        env:
+          SECRET_KEY: ci-only-secret-key-ci-only-secret-key
+          POSTGRES_PASSWORD: ci
+          SEED_SUPERVISOR_PASSWORD: ci
+          SEED_USER_PASSWORD: ci
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.dev.yml config -q
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+      - name: Build dev image
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: dev
+          cache-from: type=gha
+      - name: Build prod image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: prod
           load: true
           tags: aerosafe:ci
           cache-from: type=gha
@@ -72,6 +90,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: prod
           push: true
           tags: |
             ${{ env.IMAGE }}:latest

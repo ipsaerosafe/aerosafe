@@ -1,0 +1,25 @@
+# AeroSafe — surcharge pour le développement.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml \
+#     exec web pytest
+#
+# Image "dev" (pytest, ruff, black inclus), code monté en direct et
+# rechargé à chaque sauvegarde, PostgreSQL accessible depuis l'hôte.
+
+services:
+  db:
+    restart: "no"
+    ports:
+      - "${DB_PORT:-5432}:5432"
+
+  web:
+    build:
+      target: dev
+    image: aerosafe:dev
+    restart: "no"
+    environment:
+      ENVIRONMENT: development
+      AUTO_INGEST: "0"
+    volumes:
+      - .:/app
