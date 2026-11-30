@@ -7,8 +7,8 @@ import math
 import random
 from datetime import timedelta
 
+from app.domain.observation import ObservationData
 from app.models import utcnow
-from app.services.rules_engine import ObservationData
 
 COUNTRIES = [
     "France",
