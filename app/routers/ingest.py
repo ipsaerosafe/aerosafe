@@ -39,7 +39,8 @@ class SimulateIn(BaseModel):
 
 class DatasetIn(BaseModel):
     max_rows: int = Field(200_000, ge=1, le=5_000_000)
-    # File name inside the data folder (data/ by default), never an arbitrary server path.
+    # File name inside the data folder (data/ by default), never an
+    # arbitrary server path.
     path: str | None = None
 
 
@@ -64,7 +65,9 @@ def ingest_simulate(
     _: User = Depends(require_supervisor),
 ):
     p = payload or SimulateIn()
-    observations = simulator.simulate(p.aircraft, p.steps, p.interval, p.anomaly_rate, p.seed)
+    observations = simulator.simulate(
+        p.aircraft, p.steps, p.interval, p.anomaly_rate, p.seed
+    )
     return {"source": "simulation", **ingest_batch(db, observations).as_dict()}
 
 
@@ -79,7 +82,9 @@ def ingest_dataset(
     data_dir = Path(settings.data_dir).resolve()
     path = (data_dir / (p.path or settings.dataset_file)).resolve()
     if not path.is_relative_to(data_dir):
-        raise HTTPException(400, "Le fichier doit se trouver dans le dossier de données.")
+        raise HTTPException(
+            400, "Le fichier doit se trouver dans le dossier de données."
+        )
     if not path.is_file():
         raise HTTPException(
             404,

@@ -29,7 +29,9 @@ class RuleUpdate(BaseModel):
 
 
 @router.get("", response_model=list[RuleOut])
-def list_rules(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+def list_rules(
+    db: Session = Depends(get_db), _: User = Depends(get_current_user)
+):
     return db.scalars(select(Rule).order_by(Rule.code)).all()
 
 

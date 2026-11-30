@@ -19,16 +19,27 @@ BUCKET_SECONDS = 300
 
 
 def _group_count(db: Session, column) -> dict[str, int]:
-    return {k: v for k, v in db.execute(select(column, func.count()).group_by(column))}
+    return {
+        k: v
+        for k, v in db.execute(select(column, func.count()).group_by(column))
+    }
 
 
 def _bucket(t: datetime) -> datetime:
-    epoch = int(t.timestamp()) if t.tzinfo else int((t - datetime(1970, 1, 1)).total_seconds())
-    return datetime(1970, 1, 1) + timedelta(seconds=epoch - epoch % BUCKET_SECONDS)
+    epoch = (
+        int(t.timestamp())
+        if t.tzinfo
+        else int((t - datetime(1970, 1, 1)).total_seconds())
+    )
+    return datetime(1970, 1, 1) + timedelta(
+        seconds=epoch - epoch % BUCKET_SECONDS
+    )
 
 
 @router.get("/summary")
-def summary(db: Session = Depends(get_db), _: User = Depends(require_supervisor)):
+def summary(
+    db: Session = Depends(get_db), _: User = Depends(require_supervisor)
+):
     by_status = _group_count(db, Alert.status)
     buckets: dict[datetime, int] = {}
     for (event_time,) in db.execute(select(Alert.event_time)):
@@ -51,22 +62,35 @@ def summary(db: Session = Depends(get_db), _: User = Depends(require_supervisor)
 
     return {
         "totals": {
-            "aircraft": db.scalar(select(func.count()).select_from(Aircraft)) or 0,
-            "observations": db.scalar(select(func.count()).select_from(Observation)) or 0,
+            "aircraft": db.scalar(select(func.count()).select_from(Aircraft))
+            or 0,
+            "observations": db.scalar(
+                select(func.count()).select_from(Observation)
+            )
+            or 0,
             "alerts": sum(by_status.values()),
             "open_alerts": by_status.get("open", 0),
         },
         "by_rule": _group_count(db, Alert.rule_code),
         "by_severity": _group_count(db, Alert.severity),
         "by_status": by_status,
-        "timeline": [{"bucket": k.isoformat(), "count": v} for k, v in sorted(buckets.items())],
-        "top_aircraft": [{"icao24": i, "callsign": c, "alerts": n} for i, c, n in top],
-        "latest_alerts": [alert_out(a, cs).model_dump(mode="json") for a, cs in latest],
+        "timeline": [
+            {"bucket": k.isoformat(), "count": v}
+            for k, v in sorted(buckets.items())
+        ],
+        "top_aircraft": [
+            {"icao24": i, "callsign": c, "alerts": n} for i, c, n in top
+        ],
+        "latest_alerts": [
+            alert_out(a, cs).model_dump(mode="json") for a, cs in latest
+        ],
     }
 
 
 @router.get("/ai-comparison")
-def ai_comparison(db: Session = Depends(get_db), _: User = Depends(require_supervisor)):
+def ai_comparison(
+    db: Session = Depends(get_db), _: User = Depends(require_supervisor)
+):
     """Compare rule-based alerts with the statistical anomaly detector.
 
     Both are evaluated on the same recent observations: an observation is
@@ -82,7 +106,9 @@ def ai_comparison(db: Session = Depends(get_db), _: User = Depends(require_super
     flagged_by_rules = set(
         db.scalars(
             select(Alert.observation_id).where(
-                Alert.observation_id.in_(list(rows_by_id)) if rows_by_id else False
+                Alert.observation_id.in_(list(rows_by_id))
+                if rows_by_id
+                else False
             )
         )
     )
@@ -90,11 +116,19 @@ def ai_comparison(db: Session = Depends(get_db), _: User = Depends(require_super
     for obs_id, row in rows_by_id.items():
         ai = anomaly.is_anomaly(anomaly.score(model, row)[0])
         rules = obs_id in flagged_by_rules
-        key = "both" if ai and rules else "rules_only" if rules else "ai_only" if ai else "neither"
+        key = (
+            "both"
+            if ai and rules
+            else "rules_only" if rules else "ai_only" if ai else "neither"
+        )
         counts[key] += 1
     return {
         "observations": len(rows_by_id),
         "threshold": anomaly.ANOMALY_THRESHOLD,
         "counts": counts,
-        "model": {"samples": model.n_samples, "medians": model.medians, "scales": model.scales},
+        "model": {
+            "samples": model.n_samples,
+            "medians": model.medians,
+            "scales": model.scales,
+        },
     }

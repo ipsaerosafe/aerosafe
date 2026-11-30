@@ -27,7 +27,11 @@ with sync_playwright() as p:
     page = browser.new_page(viewport={"width": 1440, "height": 900})
     page.on(
         "console",
-        lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None,
+        lambda m: (
+            errors.append(f"console.{m.type}: {m.text}")
+            if m.type == "error"
+            else None
+        ),
     )
     page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
 
@@ -38,9 +42,11 @@ with sync_playwright() as p:
     login(page, "supervisor", "supervisor123")
     page.click('[data-tab="dashboard"]')
     page.click("#btn-simulate")
-    page.wait_for_function(
-        "document.querySelector('#kpi-aircraft').textContent.trim() !== '–' && document.querySelector('#kpi-aircraft').textContent.trim() !== '0'"
-    )
+    page.wait_for_function("""() => {
+            const kpi = document.querySelector('#kpi-aircraft');
+            const text = kpi.textContent.trim();
+            return text !== '–' && text !== '0';
+        }""")
     page.wait_for_timeout(800)
     page.screenshot(path=OUT / "3-dashboard.png", full_page=True)
 
@@ -50,22 +56,28 @@ with sync_playwright() as p:
     page.screenshot(path=OUT / "1a-map.png")
     # pick the aircraft with the most alerts
     page.evaluate("""() => {
+        const count = (el) => parseInt(el.querySelector('.pill').textContent);
         const li = [...document.querySelectorAll('#results li[data-icao]')]
-          .sort((a, b) => parseInt(b.querySelector('.pill').textContent) - parseInt(a.querySelector('.pill').textContent))[0];
+          .sort((a, b) => count(b) - count(a))[0];
         li.click();
     }""")
     page.wait_for_selector("#chart-flight")
     page.wait_for_timeout(2000)
     page.screenshot(path=OUT / "1b-map-detail.png")
     print("markers:", page.locator(".plane").count())
-    print("alert dots on track:", page.locator("path.leaflet-interactive").count())
+    print(
+        "alert dots on track:",
+        page.locator("path.leaflet-interactive").count(),
+    )
 
     page.click('[data-tab="alerts"]')
     page.wait_for_selector("#alerts-table tbody tr")
     page.screenshot(path=OUT / "2-alerts.png", full_page=True)
-    rules_seen = page.evaluate(
-        "[...new Set([...document.querySelectorAll('#alerts-table tbody tr td:nth-child(3)')].map(td => td.textContent.trim()))]"
-    )
+    rules_seen = page.evaluate("""() => {
+            const cells = document.querySelectorAll(
+                '#alerts-table tbody tr td:nth-child(3)');
+            return [...new Set([...cells].map(td => td.textContent.trim()))];
+        }""")
     print("rules seen in alerts table:", sorted(rules_seen))
 
     page.click('[data-tab="rules"]')
@@ -76,20 +88,26 @@ with sync_playwright() as p:
     page.click("#logout")
     page.wait_for_selector("#auth-screen:not([hidden])")
     login(page, "user", "user123")
-    hidden = page.evaluate(
-        "[...document.querySelectorAll('.sup-only')].every(e => getComputedStyle(e).display === 'none')"
-    )
+    hidden = page.evaluate("""() => [...document.querySelectorAll('.sup-only')]
+            .every(e => getComputedStyle(e).display === 'none')""")
     print("supervisor-only elements hidden for utilisateur:", hidden)
     page.click('[data-tab="alerts"]')
     page.wait_for_selector("#alerts-table tbody tr")
-    print("ack buttons visible for utilisateur:", page.locator("[data-ack]").count())
+    print(
+        "ack buttons visible for utilisateur:",
+        page.locator("[data-ack]").count(),
+    )
     page.screenshot(path=OUT / "5-user-alerts.png")
 
     # mobile layout
     mobile = browser.new_page(viewport={"width": 390, "height": 800})
     mobile.on(
         "console",
-        lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None,
+        lambda m: (
+            errors.append(f"console.{m.type}: {m.text}")
+            if m.type == "error"
+            else None
+        ),
     )
     mobile.goto(BASE)
     mobile.fill("#auth-username", "supervisor")
@@ -97,7 +115,9 @@ with sync_playwright() as p:
     mobile.click("#auth-submit")
     mobile.wait_for_selector("#app:not([hidden])")
     mobile.wait_for_timeout(1000)
-    overflow = mobile.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+    overflow = mobile.evaluate(
+        "document.documentElement.scrollWidth > window.innerWidth"
+    )
     print("mobile horizontal overflow:", overflow)
     mobile.screenshot(path=OUT / "6-mobile.png")
     browser.close()
