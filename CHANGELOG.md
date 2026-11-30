@@ -2,7 +2,7 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [2.0.1] — 2026-11-30
 
 ### Ajouté
 - Scénario de démonstration en 10 minutes dans le README (livrable 2).
@@ -61,6 +61,7 @@ Refonte orientée objet du moteur de règles et mise aux normes PEP 8 / PEP 257.
 ### Ajouté
 - API FastAPI, authentification JWT avec rôles Utilisateur / Superviseur, ingestion OpenSky, règles R1 à R5 et alertes.
 
+[2.0.1]: https://github.com/ipsaerosafe/aerosafe/compare/v2.0...v2.0.1
 [2.0.0]: https://github.com/ipsaerosafe/aerosafe/compare/v1.0...v2.0
 [1.0.0]: https://github.com/ipsaerosafe/aerosafe/compare/v0.3...v1.0
 [0.3.0]: https://github.com/ipsaerosafe/aerosafe/compare/v0.2...v0.3
