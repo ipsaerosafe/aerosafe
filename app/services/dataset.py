@@ -16,8 +16,8 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from app.domain.observation import ObservationData
 from app.services.ingest import Ingestor, IngestResult
-from app.services.rules_engine import ObservationData
 
 BATCH_SIZE = 5000
 

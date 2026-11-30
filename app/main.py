@@ -13,12 +13,12 @@ from sqlalchemy import select, text
 
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
+from app.domain.regles import regles_par_defaut
 from app.models import ROLE_SUPERVISOR, ROLE_USER, Rule, User
 from app.routers import aircraft, alerts, auth, dashboard, ingest, rules
 from app.security import hash_password
 from app.services import opensky
 from app.services.ingest import ingest_batch
-from app.services.rules_engine import DEFAULT_RULES
 
 logger = logging.getLogger("aerosafe")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -30,9 +30,18 @@ def seed() -> None:
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         existing = {r.code for r in db.scalars(select(Rule))}
-        for code, spec in DEFAULT_RULES.items():
-            if code not in existing:
-                db.add(Rule(code=code, enabled=True, **spec))
+        for regle in regles_par_defaut():
+            if regle.code not in existing:
+                db.add(
+                    Rule(
+                        code=regle.code,
+                        name=regle.nom,
+                        description=regle.description,
+                        threshold=regle.seuil,
+                        unit=regle.unite,
+                        enabled=True,
+                    )
+                )
         accounts = [
             (
                 settings.seed_supervisor_username,

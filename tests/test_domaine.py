@@ -6,8 +6,8 @@ import pytest
 
 from app.domain.aeronef import Aeronef, normaliser_icao24
 from app.domain.alerte import Alerte, Criticite, StatutAlerte
+from app.domain.observation import ObservationData
 from app.services.ingest import ingest_batch
-from app.services.rules_engine import ObservationData
 
 INSTANT = datetime(2026, 1, 1, 12, 0, 0)
 

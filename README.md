@@ -101,7 +101,7 @@ Le modèle d'avion est l'exemple « Cesium Air » de CesiumJS (Apache-2.0 pour C
 | Rechercher et consulter un aéronef | `GET /api/aircraft?q=` (ICAO24 ou indicatif), onglet « Carte & recherche » |
 | Analyser observations et paramètres de vol | `GET /api/aircraft/{icao24}/observations`, panneau détail (altitude, vitesse, cap, vitesse verticale) |
 | Reconstruire et visualiser la trajectoire | `GET /api/aircraft/{icao24}/trajectory` (points + stats), polyligne Leaflet, points d'alerte en rouge |
-| Détecter des comportements inhabituels | `app/services/rules_engine.py` (R1–R5) + `app/services/anomaly.py` (IA) |
+| Détecter des comportements inhabituels | `app/domain/regles.py` (R1–R5) + `app/domain/moteur.py` + `app/services/anomaly.py` (IA) |
 | Générer et enregistrer des alertes | table `alerts`, anti-spam 60 s, criticité medium/high/critical, message explicatif |
 | Dashboard de supervision | `GET /api/dashboard/summary`, onglet Dashboard (KPI, barres par règle, chronologie 5 min, top 5, dernières alertes) |
 | Analyse de données aéronautiques et géospatiales | distance haversine, stats altitude/vitesse, carte |
@@ -137,7 +137,8 @@ app/
   security.py        PBKDF2 + JWT
   deps.py            utilisateur courant, contrôle de rôle
   routers/           auth, aircraft, alerts, rules, dashboard, ingest
-  services/          rules_engine, ingest, opensky, dataset, simulator, anomaly
+  domain/            Aeronef, Alerte, Regle (R1–R5), MoteurRegles — sans base ni API
+  services/          ingest, opensky, dataset, simulator, anomaly
   static/            index.html, css/, js/, vendor/ (Leaflet, Chart.js)
 scripts/             download_dataset, load_dataset, poll_opensky, vendor_assets.sh, ui_check
 tests/               tests unitaires des règles + tests d'intégration (TestClient)
