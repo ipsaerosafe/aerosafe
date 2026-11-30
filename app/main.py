@@ -34,12 +34,29 @@ def seed() -> None:
             if code not in existing:
                 db.add(Rule(code=code, enabled=True, **spec))
         accounts = [
-            (settings.seed_supervisor_username, settings.seed_supervisor_password, ROLE_SUPERVISOR),
-            (settings.seed_user_username, settings.seed_user_password, ROLE_USER),
+            (
+                settings.seed_supervisor_username,
+                settings.seed_supervisor_password,
+                ROLE_SUPERVISOR,
+            ),
+            (
+                settings.seed_user_username,
+                settings.seed_user_password,
+                ROLE_USER,
+            ),
         ]
         for username, password, role in accounts:
-            if db.scalar(select(User).where(User.username == username)) is None:
-                db.add(User(username=username, password_hash=hash_password(password), role=role))
+            if (
+                db.scalar(select(User).where(User.username == username))
+                is None
+            ):
+                db.add(
+                    User(
+                        username=username,
+                        password_hash=hash_password(password),
+                        role=role,
+                    )
+                )
         db.commit()
 
 
@@ -63,12 +80,21 @@ def warn_if_insecure() -> list[str]:
     if settings.environment != "production":
         return []
     problems = []
-    if settings.secret_key.startswith("change-me") or len(settings.secret_key) < 32:
+    if (
+        settings.secret_key.startswith("change-me")
+        or len(settings.secret_key) < 32
+    ):
         problems.append("SECRET_KEY est la valeur par défaut ou trop courte")
     if settings.seed_supervisor_password == "supervisor123":
-        problems.append("le mot de passe du superviseur de démonstration n'a pas été changé")
+        problems.append(
+            "le mot de passe du superviseur de démonstration "
+            "n'a pas été changé"
+        )
     for problem in problems:
-        logger.warning("Production : %s. À changer dans .env avant tout déploiement.", problem)
+        logger.warning(
+            "Production : %s. À changer dans .env avant tout déploiement.",
+            problem,
+        )
     return problems
 
 
@@ -79,7 +105,9 @@ async def lifespan(_: FastAPI):
     settings = get_settings()
     task = None
     if settings.auto_ingest:
-        task = asyncio.create_task(_auto_ingest_loop(settings.auto_ingest_interval))
+        task = asyncio.create_task(
+            _auto_ingest_loop(settings.auto_ingest_interval)
+        )
     yield
     if task:
         task.cancel()
@@ -89,7 +117,10 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="AeroSafe",
-    description="Surveillance et analyse intelligente des données aéronautiques (OpenSky Network).",
+    description=(
+        "Surveillance et analyse intelligente des données aéronautiques "
+        "(OpenSky Network)."
+    ),
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -101,7 +132,10 @@ for module in (auth, aircraft, alerts, rules, dashboard, ingest):
 
 @api.get("/config", tags=["config"])
 def public_config():
-    """Client-side settings. The Cesium ion token is a public browser token by design."""
+    """Client-side settings.
+
+    The Cesium ion token is a public browser token by design.
+    """
     return {"cesium_ion_token": get_settings().cesium_ion_token or None}
 
 

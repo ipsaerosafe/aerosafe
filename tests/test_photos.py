@@ -26,7 +26,9 @@ def _fake_get(response=None, exc=None, calls=None):
 
 
 def _resp(status, payload=None):
-    return httpx.Response(status, json=payload, request=httpx.Request("GET", "https://x"))
+    return httpx.Response(
+        status, json=payload, request=httpx.Request("GET", "https://x")
+    )
 
 
 PHOTO = {
@@ -52,12 +54,16 @@ def test_photo_requires_auth(client):
 
 
 def test_photo_invalid_icao(client, usr):
-    assert client.get("/api/aircraft/zzz/photo", headers=usr).status_code == 422
+    assert (
+        client.get("/api/aircraft/zzz/photo", headers=usr).status_code == 422
+    )
 
 
 def test_photo_found_and_cached(client, usr, monkeypatch):
     calls = []
-    monkeypatch.setattr(httpx, "get", _fake_get(_resp(200, PHOTO), calls=calls))
+    monkeypatch.setattr(
+        httpx, "get", _fake_get(_resp(200, PHOTO), calls=calls)
+    )
     monkeypatch.setattr(get_settings(), "photo_api_contact", "ops@example.org")
     for _ in range(2):
         r = client.get("/api/aircraft/3C6444/photo", headers=usr)
@@ -78,7 +84,12 @@ def test_photo_found_and_cached(client, usr, monkeypatch):
     "fake",
     [
         _fake_get(_resp(200, {"photos": []})),
-        _fake_get(_resp(200, {"photos": [{"thumbnail": {"src": "http://insecure/1.jpg"}}]})),
+        _fake_get(
+            _resp(
+                200,
+                {"photos": [{"thumbnail": {"src": "http://insecure/1.jpg"}}]},
+            )
+        ),
         _fake_get(_resp(500)),
         _fake_get(exc=httpx.ConnectError("down")),
     ],

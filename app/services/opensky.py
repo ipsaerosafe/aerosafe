@@ -10,7 +10,7 @@ from app.services.rules_engine import ObservationData
 
 
 class OpenSkyError(Exception):
-    """Raised with a user-presentable message when OpenSky cannot be reached."""
+    """Raised with a readable message when OpenSky cannot be reached."""
 
 
 def _ts(value) -> datetime | None:
@@ -21,7 +21,9 @@ def _ts(value) -> datetime | None:
 
 def parse_states(payload: dict) -> list[ObservationData]:
     """Convert an OpenSky /states/all payload into observations."""
-    fetched_at = _ts(payload.get("time")) or datetime.now(UTC).replace(tzinfo=None)
+    fetched_at = _ts(payload.get("time")) or datetime.now(UTC).replace(
+        tzinfo=None
+    )
     result = []
     for s in payload.get("states") or []:
         if len(s) < 12 or s[5] is None or s[6] is None:
@@ -50,10 +52,17 @@ _token_cache: dict = {"token": None, "expires": 0.0}
 
 
 def _auth_headers(client: httpx.Client) -> tuple[dict, tuple | None]:
-    """OAuth2 client credentials if configured, else legacy basic auth, else anonymous."""
+    """Pick the OpenSky authentication method.
+
+    OAuth2 client credentials if configured, else legacy basic auth, else
+    anonymous access.
+    """
     s = get_settings()
     if s.opensky_client_id and s.opensky_client_secret:
-        if _token_cache["token"] is None or time.time() > _token_cache["expires"]:
+        if (
+            _token_cache["token"] is None
+            or time.time() > _token_cache["expires"]
+        ):
             resp = client.post(
                 s.opensky_token_url,
                 data={
@@ -65,35 +74,48 @@ def _auth_headers(client: httpx.Client) -> tuple[dict, tuple | None]:
             resp.raise_for_status()
             body = resp.json()
             _token_cache["token"] = body["access_token"]
-            _token_cache["expires"] = time.time() + body.get("expires_in", 300) - 30
+            _token_cache["expires"] = (
+                time.time() + body.get("expires_in", 300) - 30
+            )
         return {"Authorization": f"Bearer {_token_cache['token']}"}, None
     if s.opensky_user and s.opensky_password:
         return {}, (s.opensky_user, s.opensky_password)
     return {}, None
 
 
-def fetch_states(bbox: tuple[float, float, float, float] = FRANCE_BBOX) -> list[ObservationData]:
-    """bbox = (lamin, lomin, lamax, lomax). Raises OpenSkyError on any failure."""
+def fetch_states(
+    bbox: tuple[float, float, float, float] = FRANCE_BBOX,
+) -> list[ObservationData]:
+    """Fetch state vectors in bbox = (lamin, lomin, lamax, lomax).
+
+    Raises OpenSkyError on any failure.
+    """
     settings = get_settings()
     lamin, lomin, lamax, lomax = bbox
     params = {"lamin": lamin, "lomin": lomin, "lamax": lamax, "lomax": lomax}
     try:
         with httpx.Client(timeout=settings.opensky_timeout) as client:
             headers, auth = _auth_headers(client)
-            resp = client.get(settings.opensky_url, params=params, headers=headers, auth=auth)
+            resp = client.get(
+                settings.opensky_url, params=params, headers=headers, auth=auth
+            )
         if resp.status_code == 429:
             raise OpenSkyError(
-                "OpenSky : quota de requêtes dépassé (HTTP 429). Réessayez dans quelques minutes."
+                "OpenSky : quota de requêtes dépassé (HTTP 429). "
+                "Réessayez dans quelques minutes."
             )
         if resp.status_code >= 400:
-            raise OpenSkyError(f"OpenSky a répondu avec une erreur HTTP {resp.status_code}.")
+            raise OpenSkyError(
+                f"OpenSky a répondu avec une erreur HTTP {resp.status_code}."
+            )
         return parse_states(resp.json())
     except OpenSkyError:
         raise
     except httpx.HTTPError as exc:
         raise OpenSkyError(
-            "OpenSky Network est injoignable (réseau indisponible ou délai dépassé) : "
-            f"{type(exc).__name__}. Utilisez la simulation ou un jeu de données local."
+            "OpenSky Network est injoignable (réseau indisponible ou délai "
+            f"dépassé) : {type(exc).__name__}. Utilisez la simulation ou un "
+            "jeu de données local."
         ) from exc
     except (ValueError, KeyError) as exc:
         raise OpenSkyError("Réponse OpenSky illisible ou invalide.") from exc

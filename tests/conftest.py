@@ -1,4 +1,7 @@
-"""Test fixtures. The temp SQLite DB is configured BEFORE the app is imported."""
+"""Test fixtures.
+
+The temporary SQLite database is configured BEFORE the app is imported.
+"""
 
 import os
 import tempfile
@@ -36,7 +39,9 @@ def client():
 
 
 def _login(client, username, password):
-    r = client.post("/api/auth/login", data={"username": username, "password": password})
+    r = client.post(
+        "/api/auth/login", data={"username": username, "password": password}
+    )
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

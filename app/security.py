@@ -37,7 +37,9 @@ def verify_password(password: str, stored: str) -> bool:
         return False
     salt = base64.b64decode(salt_b64)
     expected = base64.b64decode(digest_b64)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, int(iterations))
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode(), salt, int(iterations)
+    )
     return hmac.compare_digest(digest, expected)
 
 
