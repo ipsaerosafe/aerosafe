@@ -7,6 +7,7 @@ import pytest
 from app.domain.aeronef import Aeronef, normaliser_icao24
 from app.domain.alerte import Alerte, Criticite, StatutAlerte
 from app.domain.observation import ObservationData
+from app.models import Alert
 from app.services.ingest import ingest_batch
 
 INSTANT = datetime(2026, 1, 1, 12, 0, 0)
@@ -78,7 +79,6 @@ def test_alerte_valide():
     alerte = creer_alerte()
     assert alerte.code_regle == "R3"
     assert alerte.criticite is Criticite.MOYENNE
-    assert alerte.statut is StatutAlerte.OUVERTE
     assert str(alerte).startswith("[R3/medium] 3c6444 @ 2026-01-01 12:00:00")
 
 
@@ -99,12 +99,15 @@ def test_alerte_refuse_les_valeurs_invalides(modif):
         creer_alerte(**modif)
 
 
-def test_alerte_acquittee_une_seule_fois():
-    alerte = creer_alerte()
-    alerte.acquitter()
-    assert alerte.statut is StatutAlerte.ACQUITTEE
+def test_statut_d_une_alerte_enregistree():
+    ligne = Alert(status=StatutAlerte.OUVERTE.value)
+    ligne.change_status("acknowledged")
+    assert ligne.status == StatutAlerte.ACQUITTEE.value
+    ligne.change_status("open")  # un superviseur peut rouvrir
+    assert ligne.status == "open"
     with pytest.raises(ValueError):
-        alerte.acquitter()
+        ligne.change_status("closed")
+    assert ligne.status == "open"  # valeur inchangée après l'erreur
 
 
 @pytest.mark.parametrize(

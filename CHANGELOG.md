@@ -2,6 +2,18 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [2.0.1] — 2026-11-30
+
+### Ajouté
+- Scénario de démonstration en 10 minutes dans le README (livrable 2).
+
+### Supprimé
+- `Alerte.acquitter()` et `Alerte.statut` du domaine : jamais utilisés par l'application, et contraires à l'interface qui permet de rouvrir une alerte.
+- Constantes `SEVERITIES` et `STATUSES` de `app/models.py`, doublons des énumérations `Criticite` et `StatutAlerte`.
+
+### Corrigé
+- L'acquittement d'une alerte passe par `Alert.change_status()`, qui refuse un statut inconnu (`ValueError`), au lieu d'une affectation directe dans la route.
+
 ## [2.0.0] — 2026-11-30
 
 Refonte orientée objet du moteur de règles et mise aux normes PEP 8 / PEP 257.
@@ -49,6 +61,7 @@ Refonte orientée objet du moteur de règles et mise aux normes PEP 8 / PEP 257.
 ### Ajouté
 - API FastAPI, authentification JWT avec rôles Utilisateur / Superviseur, ingestion OpenSky, règles R1 à R5 et alertes.
 
+[2.0.1]: https://github.com/ipsaerosafe/aerosafe/compare/v2.0...v2.0.1
 [2.0.0]: https://github.com/ipsaerosafe/aerosafe/compare/v1.0...v2.0
 [1.0.0]: https://github.com/ipsaerosafe/aerosafe/compare/v0.3...v1.0
 [0.3.0]: https://github.com/ipsaerosafe/aerosafe/compare/v0.2...v0.3
