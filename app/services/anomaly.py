@@ -41,7 +41,19 @@ MIN_SCALE = {
 def features(
     current: ObservationData, previous: ObservationData | None
 ) -> dict[str, float]:
-    """Feature vector for `current`; missing values default to 0."""
+    """Compute the feature vector of an observation.
+
+    Deltas are only computed when `previous` is comparable (in order, less
+    than 15 minutes apart, not both on the ground); otherwise they stay
+    at 0.
+
+    Args:
+        current: observation to describe.
+        previous: preceding observation of the same aircraft, if any.
+
+    Returns:
+        One value per name in FEATURES; missing values default to 0.
+    """
     f = dict.fromkeys(FEATURES, 0.0)
     if current.last_contact is not None:
         f["contact_age"] = (
@@ -69,7 +81,15 @@ def features(
 def feature_matrix(
     observations: list[ObservationData],
 ) -> list[dict[str, float]]:
-    """Features for one aircraft's observations, in chronological order."""
+    """Compute the features of one aircraft's observations.
+
+    Args:
+        observations: observations of a single aircraft, in chronological
+            order.
+
+    Returns:
+        One feature vector per observation, in the same order.
+    """
     rows, previous = [], None
     for obs in observations:
         rows.append(features(obs, previous))
@@ -79,12 +99,31 @@ def feature_matrix(
 
 @dataclass
 class FittedModel:
+    """Robust statistics fitted on a history of feature vectors.
+
+    Attributes:
+        medians: median of each feature.
+        scales: scaled MAD of each feature, floored by MIN_SCALE.
+        n_samples: number of feature vectors used for the fit.
+    """
+
     medians: dict[str, float]
     scales: dict[str, float]
     n_samples: int
 
 
 def fit(rows: list[dict[str, float]]) -> FittedModel:
+    """Fit the detector: median and MAD of each feature.
+
+    The scale is floored by MIN_SCALE so that a very regular history does
+    not turn tiny variations into anomalies.
+
+    Args:
+        rows: feature vectors, as returned by `feature_matrix`.
+
+    Returns:
+        The fitted model; with no rows, medians are 0 and scales minimal.
+    """
     medians, scales = {}, {}
     for name in FEATURES:
         values = [r[name] for r in rows]
@@ -101,7 +140,19 @@ def fit(rows: list[dict[str, float]]) -> FittedModel:
 def score(
     model: FittedModel, row: dict[str, float]
 ) -> tuple[float, str | None]:
-    """Returns (score in [0, 1], name of the most anomalous feature)."""
+    """Score a feature vector against a fitted model.
+
+    Only values above the median count: a feature lower than usual is not
+    suspicious.
+
+    Args:
+        model: fitted model.
+        row: feature vector to score.
+
+    Returns:
+        A tuple (score in [0, 1], name of the most anomalous feature, or
+        None when no feature is above its median).
+    """
     best_z, best_name = 0.0, None
     for name in FEATURES:
         z = max(0.0, (row[name] - model.medians[name]) / model.scales[name])
@@ -111,4 +162,12 @@ def score(
 
 
 def is_anomaly(value: float) -> bool:
+    """Tell whether an anomaly score reaches ANOMALY_THRESHOLD.
+
+    Args:
+        value: score returned by `score`.
+
+    Returns:
+        True if the observation is considered anomalous.
+    """
     return value >= ANOMALY_THRESHOLD

@@ -1,8 +1,13 @@
-"""AeroSafe FastAPI application."""
+"""AeroSafe FastAPI application.
+
+Builds the app, mounts the API routers and the static front end, seeds the
+database at startup and optionally runs the OpenSky auto-ingest loop.
+"""
 
 import asyncio
 import contextlib
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -25,7 +30,11 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 
 def seed() -> None:
-    """Create tables, default rules and default accounts (idempotent)."""
+    """Create tables, default rules and default accounts.
+
+    Idempotent: existing rules and accounts are left untouched, so a
+    supervisor's threshold changes survive a restart.
+    """
     settings = get_settings()
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
@@ -70,6 +79,15 @@ def seed() -> None:
 
 
 async def _auto_ingest_loop(interval: int) -> None:
+    """Poll OpenSky and ingest the states forever, every `interval` seconds.
+
+    Blocking network and database work runs in a thread so the event loop
+    keeps serving requests. Errors are logged, never raised: one failed
+    poll must not stop the loop.
+
+    Args:
+        interval: delay between two polls, in seconds.
+    """
     while True:
         try:
             states = await asyncio.to_thread(opensky.fetch_states)
@@ -84,7 +102,12 @@ async def _auto_ingest_loop(interval: int) -> None:
 
 
 def warn_if_insecure() -> list[str]:
-    """Log a warning for demo secrets left in a production deployment."""
+    """Log a warning for demo secrets left in a production deployment.
+
+    Returns:
+        The problems found (in French, as shown to the operator); empty
+        outside production or when the secrets were changed.
+    """
     settings = get_settings()
     if settings.environment != "production":
         return []
@@ -108,7 +131,18 @@ def warn_if_insecure() -> list[str]:
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI):
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    """Run startup and shutdown tasks around the application's life.
+
+    Startup checks the secrets, seeds the database and starts the
+    auto-ingest task if enabled; shutdown cancels that task.
+
+    Args:
+        _: the FastAPI application (unused).
+
+    Yields:
+        Control to FastAPI while the application is serving requests.
+    """
     warn_if_insecure()
     seed()
     settings = get_settings()
@@ -140,16 +174,24 @@ for module in (auth, aircraft, alerts, rules, dashboard, ingest):
 
 
 @api.get("/config", tags=["config"])
-def public_config():
-    """Client-side settings.
+def public_config() -> dict[str, str | None]:
+    """Return the client-side settings.
 
     The Cesium ion token is a public browser token by design.
+
+    Returns:
+        A mapping with the Cesium ion token, or None when not configured.
     """
     return {"cesium_ion_token": get_settings().cesium_ion_token or None}
 
 
 @api.get("/health", tags=["health"])
-def health():
+def health() -> dict[str, str]:
+    """Check that the application and its database answer.
+
+    Returns:
+        The status, application name and version.
+    """
     with engine.connect() as connection:
         connection.execute(text("SELECT 1"))
     return {"status": "ok", "app": "AeroSafe", "version": app.version}
@@ -160,5 +202,10 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/", include_in_schema=False)
-def index():
+def index() -> FileResponse:
+    """Serve the single-page front end.
+
+    Returns:
+        The `index.html` file of the static directory.
+    """
     return FileResponse(STATIC_DIR / "index.html")
