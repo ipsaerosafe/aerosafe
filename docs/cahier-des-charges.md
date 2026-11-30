@@ -218,8 +218,6 @@ classDiagram
         -_seuil: float
         -_message: str
         +criticite() Criticite
-        +statut() StatutAlerte
-        +acquitter()
         +__str__() str
     }
 
@@ -303,10 +301,10 @@ classDiagram
     Regle ..> ObservationData : lit
     Regle ..> Alerte : crée
     Alerte --> Criticite
-    Alerte --> StatutAlerte
 
     DepotAlertes <|.. DepotAlertesMemoire
     DepotAlertes <|.. DepotAlertesSql
+    DepotAlertesSql ..> StatutAlerte : statut initial OUVERTE
     ServiceAlertes --> DepotAlertes
     ServiceAlertes ..> Alerte
 ```
