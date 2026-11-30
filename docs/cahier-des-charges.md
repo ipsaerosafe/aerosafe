@@ -52,7 +52,7 @@ L'inscription publique crée toujours un Utilisateur ; les comptes Superviseur s
 | NF1 | Sécurité : mots de passe hachés PBKDF2, JWT à expiration, rôles contrôlés côté serveur |
 | NF2 | Performance : ingestion de 200 000 lignes en moins d'une minute (lots de 5 000, flush limité aux observations en alerte) |
 | NF3 | Portabilité : PostgreSQL 16 en production, SQLite en développement et tests, déploiement Docker |
-| NF4 | Qualité : ruff sans erreur, couverture de tests ≥ 85 %, CI automatisée |
+| NF4 | Qualité : PEP 8 (Black, 79 caractères), docstrings PEP 257 et annotations vérifiées par Ruff, couverture de tests ≥ 85 %, CI automatisée |
 | NF5 | Robustesse : une indisponibilité d'OpenSky renvoie une erreur 502 explicite, sans plantage |
 | NF6 | Ergonomie : interface en français, thème sombre, responsive, accessible au clavier |
 | NF7 | Observabilité : endpoint `/api/health`, healthchecks Docker |
@@ -166,56 +166,162 @@ erDiagram
 
 Index composite sur `observations (icao24, fetched_at)`.
 
-### 5.3 Diagramme de classes (services)
+### 5.3 Diagramme de classes (domaine)
+
+Le domaine (`app/domain/`) ne dépend ni de la base ni de l'API. Les règles forment une hiérarchie : `Regle` porte l'algorithme commun (`evaluer`), chaque sous-classe fournit sa mesure. `MoteurRegles` ne manipule que des `Regle` (polymorphisme) et `ServiceAlertes` ne connaît que l'interface `DepotAlertes` (inversion de dépendance).
 
 ```mermaid
 classDiagram
+    direction LR
+
     class ObservationData {
-        +icao24
-        +fetched_at
-        +last_contact
-        +time_position
-        +baro_altitude
-        +velocity
-        +heading
+        <<dataclass>>
+        +icao24: str
+        +fetched_at: datetime
+        +last_contact: datetime
+        +time_position: datetime
+        +baro_altitude: float
+        +velocity: float
+        +heading: float
+        +on_ground: bool
     }
-    class RuleConfig {
-        +code
-        +threshold
-        +enabled
+
+    class Aeronef {
+        -_icao24: str
+        -_indicatif: str
+        -_pays_origine: str
+        +icao24() str
+        +changer_indicatif(indicatif)
+        +changer_pays_origine(pays)
+        +__str__() str
     }
-    class RuleViolation {
-        +rule_code
-        +observed_value
-        +threshold
-        +severity
-        +message
+
+    class Criticite {
+        <<enumeration>>
+        MOYENNE
+        ELEVEE
+        CRITIQUE
+        +depuis_depassement(valeur, seuil)$ Criticite
     }
-    class RulesEngine {
-        <<module>>
-        +evaluate(current, previous, rules) RuleViolation[]
-        +severity_for(observed, threshold)
-        +heading_delta(a, b)
+
+    class StatutAlerte {
+        <<enumeration>>
+        OUVERTE
+        ACQUITTEE
     }
-    class Ingestor {
-        +add(ObservationData) Alert[]
-        -_previous cache
-        -_last_alert cache
+
+    class Alerte {
+        -_icao24: str
+        -_code_regle: str
+        -_horodatage: datetime
+        -_valeur_observee: float
+        -_seuil: float
+        -_message: str
+        +criticite() Criticite
+        +statut() StatutAlerte
+        +acquitter()
+        +__str__() str
     }
-    class AnomalyDetector {
-        <<module>>
-        +features(current, previous)
-        +fit(rows) FittedModel
-        +score(model, row) float
+
+    class Regle {
+        <<abstract>>
+        +code: str
+        +nom: str
+        +unite: str
+        +SEUIL_PAR_DEFAUT: float
+        -_seuil: float
+        +active: bool
+        +seuil(valeur)
+        +evaluer(courante, precedente) Alerte
+        +mesurer(courante, precedente)* float
+        +expliquer(courante, precedente, valeur)* str
     }
-    Ingestor --> RulesEngine : utilise
-    RulesEngine ..> ObservationData
-    RulesEngine ..> RuleConfig
-    RulesEngine ..> RuleViolation
-    AnomalyDetector ..> ObservationData
+
+    class RegleAnciennete {
+        <<abstract>>
+        +CHAMP: str
+        +mesurer(courante, precedente) float
+    }
+
+    class RegleVariation {
+        <<abstract>>
+        +CHAMP: str
+        +ecart(avant, apres) float
+        +mesurer(courante, precedente) float
+        +expliquer(courante, precedente, valeur) str
+    }
+
+    class RegleDernierContact {
+        +code = "R1"
+    }
+    class ReglePositionAncienne {
+        +code = "R2"
+    }
+    class RegleVariationAltitude {
+        +code = "R3"
+    }
+    class RegleVariationVitesse {
+        +code = "R4"
+    }
+    class RegleChangementCap {
+        +code = "R5"
+        +ecart(avant, apres) float
+    }
+
+    class MoteurRegles {
+        +regles: list~Regle~
+        +evaluer(courante, precedente) list~Alerte~
+    }
+
+    class DepotAlertes {
+        <<interface>>
+        +date_derniere_alerte(icao24, code_regle)* datetime
+        +enregistrer(alerte, observation_id)*
+    }
+
+    class DepotAlertesMemoire
+    class DepotAlertesSql {
+        -_dernieres: dict
+    }
+
+    class ServiceAlertes {
+        +depot: DepotAlertes
+        +delai_anti_spam: float
+        +est_doublon(alerte) bool
+        +traiter(alertes, observation_id) list~Alerte~
+    }
+
+    Regle <|-- RegleAnciennete
+    Regle <|-- RegleVariation
+    RegleAnciennete <|-- RegleDernierContact
+    RegleAnciennete <|-- ReglePositionAncienne
+    RegleVariation <|-- RegleVariationAltitude
+    RegleVariation <|-- RegleVariationVitesse
+    RegleVariation <|-- RegleChangementCap
+
+    MoteurRegles o-- "1..*" Regle
+    Regle ..> ObservationData : lit
+    Regle ..> Alerte : crée
+    Alerte --> Criticite
+    Alerte --> StatutAlerte
+
+    DepotAlertes <|.. DepotAlertesMemoire
+    DepotAlertes <|.. DepotAlertesSql
+    ServiceAlertes --> DepotAlertes
+    ServiceAlertes ..> Alerte
 ```
 
-### 5.4 Séquence d'ingestion
+Principes SOLID appliqués :
+
+| Principe | Où |
+|---|---|
+| Responsabilité unique | `MoteurRegles` évalue, `ServiceAlertes` filtre et enregistre, `DepotAlertesSql` écrit en base, `Ingestor` orchestre |
+| Ouvert / fermé | une règle R6 = une nouvelle sous-classe de `Regle` ajoutée à `regles_par_defaut()` ; `MoteurRegles` n'est pas modifié (test `test_nouvelle_regle_sans_modifier_le_moteur`) |
+| Substitution de Liskov | toute sous-classe de `Regle` est utilisable par le moteur ; `DepotAlertesMemoire` remplace `DepotAlertesSql` dans les tests |
+| Ségrégation des interfaces | `DepotAlertes` n'expose que les deux opérations utiles au service |
+| Inversion de dépendance | `ServiceAlertes` dépend de l'abstraction `DepotAlertes`, l'implémentation SQL est injectée par l'`Ingestor` |
+
+### 5.4 Diagramme de séquence : ingestion et alertes
 
 ```mermaid
 sequenceDiagram
@@ -224,7 +330,10 @@ sequenceDiagram
     participant API as API FastAPI
     participant OS as OpenSky / jeu de données / simulateur
     participant ING as Ingestor
-    participant RE as Moteur de règles
+    participant M as MoteurRegles
+    participant R as Regle (R1..R5)
+    participant SA as ServiceAlertes
+    participant D as DepotAlertesSql
     participant DB as PostgreSQL
 
     S->>UI: clic « Ingérer »
@@ -234,42 +343,71 @@ sequenceDiagram
     OS-->>API: observations
     API->>ING: ingest_batch(observations)
     loop chaque observation (ordre chronologique)
+        ING->>ING: Aeronef(icao24) — rejet si adresse invalide
         ING->>DB: upsert aircraft, insert observation
-        ING->>RE: evaluate(courante, précédente, règles)
-        RE-->>ING: violations R1..R5
-        ING->>ING: anti-spam 60 s, criticité
-        ING->>DB: insert alerts
+        ING->>M: evaluer(courante, précédente)
+        loop chaque règle active
+            M->>R: evaluer(courante, précédente)
+            R-->>M: Alerte ou None
+        end
+        M-->>ING: list[Alerte]
+        ING->>SA: traiter(alertes, observation_id)
+        SA->>D: date_derniere_alerte(icao24, code)
+        D-->>SA: date (cache, sinon SELECT max)
+        SA->>D: enregistrer(alerte) si hors fenêtre anti-spam
+        D->>DB: INSERT alerts
     end
-    ING-->>API: bilan (observations, alertes par règle)
+    ING-->>API: bilan (observations, rejets, alertes par règle)
     API-->>UI: 200 JSON
-    UI->>API: GET /api/dashboard/summary
-    API-->>UI: KPI et graphiques
 ```
 
-### 5.5 Architecture
+### 5.5 Diagramme de composants
 
 ```mermaid
 flowchart TB
-    subgraph Client
-        SPA["SPA vanilla JS<br/>Leaflet · Chart.js"]
+    subgraph Client["Navigateur"]
+        SPA["Interface web<br/>JS · Leaflet · CesiumJS · Chart.js"]
     end
-    subgraph "Conteneur web (FastAPI / uvicorn)"
-        AUTH[Authentification JWT]
-        ROUT["Routeurs /api<br/>aircraft · alerts · rules · dashboard · ingest"]
-        RULES[Moteur de règles R1-R5]
-        AI["Module IA<br/>médiane / MAD"]
-        ING[Pipeline d'ingestion]
-    end
-    DB[("PostgreSQL 16")]
-    OS[["OpenSky Network<br/>API REST + jeux de données"]]
 
-    SPA -->|HTTPS + Bearer| AUTH --> ROUT
-    ROUT --> ING --> RULES
+    subgraph Web["Conteneur web — FastAPI / uvicorn"]
+        direction TB
+        subgraph API["Couche API (app/routers)"]
+            AUTH["auth<br/>JWT + rôles"]
+            ROUT["aircraft · alerts · rules<br/>dashboard · ingest"]
+        end
+        subgraph SRV["Services (app/services)"]
+            ING["ingest<br/>(Ingestor)"]
+            SRC["opensky · dataset · simulator"]
+            AI["anomaly<br/>(module IA)"]
+        end
+        subgraph DOM["Domaine (app/domain) — sans dépendance technique"]
+            MOT["MoteurRegles + Regle R1..R5"]
+            ALR["ServiceAlertes"]
+            ITF(["«interface» DepotAlertes"])
+            ENT["Aeronef · Alerte · ObservationData"]
+        end
+        subgraph INF["Infrastructure"]
+            REPO["repositories<br/>DepotAlertesSql"]
+            ORM["models + database<br/>SQLAlchemy"]
+        end
+    end
+
+    DB[("PostgreSQL 16")]
+    OS[["OpenSky Network"]]
+
+    SPA -->|"HTTPS · Bearer JWT"| AUTH --> ROUT
+    ROUT --> ING
     ROUT --> AI
-    ING --> DB
-    ROUT --> DB
-    ING -->|httpx| OS
+    ROUT --> ORM
+    ING --> SRC
+    SRC -->|httpx| OS
+    ING --> MOT --> ENT
+    ING --> ALR --> ITF
+    REPO -. implémente .-> ITF
+    REPO --> ORM --> DB
 ```
+
+Les flèches vont toujours vers le domaine : le domaine ne connaît ni FastAPI ni SQLAlchemy, ce qui permet de le tester sans base (`tests/test_domaine.py`, `tests/test_regles.py`).
 
 ## 6. Choix technologiques
 
@@ -281,18 +419,21 @@ flowchart TB
 | Front | HTML/CSS/JS vanilla | simplicité, aucun build ; servi par FastAPI |
 | Carte / graphiques | Leaflet, Chart.js (npm, embarqués) | pas de CDN, fonctionne hors-ligne (hors tuiles) |
 | Données | OpenSky REST + échantillons S3 publics | accès libre, sans compte |
-| Tests / qualité | pytest, pytest-cov, ruff, Playwright | couverture, lint, vérification UI de bout en bout |
+| Tests / qualité | pytest, pytest-cov, Ruff, Black, Playwright | couverture, lint (PEP 8, PEP 257, annotations), formatage, vérification UI de bout en bout |
+| Conception | POO : classes abstraites (`abc`), héritage, polymorphisme, SOLID | règles extensibles sans modifier le moteur, domaine testable sans base |
 | DevOps | Docker, docker-compose, GitHub Actions, GHCR | cycle complet build → test → image |
 
 ## 7. Plan de tests
 
 | Niveau | Contenu | Fichier |
 |---|---|---|
-| Unitaire — règles | franchissement du seuil, absence d'anomalie, cap circulaire (350→20), règle désactivée, observations non consécutives, criticité, valeurs manquantes, seuil personnalisé | `tests/test_regles.py` |
+| Unitaire — domaine | validation d'`Aeronef` et d'`Alerte` (`ValueError`), `__str__`, criticité, acquittement, rejet d'une adresse invalide à l'ingestion | `tests/test_domaine.py` |
+| Unitaire — règles | au moins un test par règle R1–R5, seuil exact non déclenché, cap circulaire (350→20), règle désactivée, seuil invalide refusé, observations non consécutives / au sol / inversées, valeurs manquantes, **règle R6 ajoutée sans modifier le moteur** | `tests/test_regles.py` |
+| Unitaire — alertes | anti-spam (seuil exact, par règle), interface abstraite, dépôt SQL, ingestion avec dépôt en mémoire | `tests/test_service_alertes.py` |
 | Unitaire — services | hachage, simulateur déterministe, scores d'anomalie | `tests/test_services.py` |
 | Intégration (TestClient, SQLite temporaire) | authentification requise, 401/403 par rôle, inscription, parcours simuler → rechercher → trajectoire → alertes → acquittement → dashboard, changement de seuil, anti-spam, endpoints IA, OpenSky (succès, 429, 500, JSON invalide, réseau coupé), chargement de dataset | `tests/test_api.py` |
 | Bout en bout | captures Playwright de chaque onglet, absence d'erreur console JS, masquage des onglets Superviseur | `scripts/ui_check.py` |
-| CI | ruff, pytest ≥ 85 %, build Docker, test de fumée `/api/health` | `.github/workflows/ci.yml` |
+| CI | Ruff, Black, pytest ≥ 85 %, validation compose dev/prod, build des images dev et prod, test de fumée `/api/health` | `.github/workflows/ci.yml` |
 
 ## 8. Évolution IA
 
