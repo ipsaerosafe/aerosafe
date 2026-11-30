@@ -36,6 +36,16 @@ def simulate(
 
     Each step may inject one anomaly (altitude jump, speed jump, heading
     change, stale contact, stale position) with probability `anomaly_rate`.
+
+    Args:
+        n_aircraft: number of simulated aircraft.
+        steps: observations per aircraft.
+        interval: seconds between two observations of an aircraft.
+        anomaly_rate: probability of injecting an anomaly at each step.
+        seed: random seed, for reproducible traffic.
+
+    Returns:
+        The observations, grouped by aircraft in chronological order.
     """
     rng = random.Random(seed)
     end = utcnow().replace(microsecond=0)

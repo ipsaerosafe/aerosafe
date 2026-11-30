@@ -13,6 +13,7 @@ import io
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TextIO
 
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,14 @@ BATCH_SIZE = 5000
 
 
 def _float(value: str | None) -> float | None:
+    """Parse a CSV cell as a float, tolerating empty or invalid cells.
+
+    Args:
+        value: raw cell content.
+
+    Returns:
+        The number, or None if the cell is missing, empty or not numeric.
+    """
     if value is None or value == "":
         return None
     try:
@@ -32,6 +41,14 @@ def _float(value: str | None) -> float | None:
 
 
 def _ts(value: str | None) -> datetime | None:
+    """Parse a CSV cell holding a Unix timestamp.
+
+    Args:
+        value: raw cell content, in seconds since the epoch.
+
+    Returns:
+        The naive UTC datetime, or None if the cell is not usable.
+    """
     number = _float(value)
     if number is None:
         return None
@@ -41,7 +58,12 @@ def _ts(value: str | None) -> datetime | None:
 def parse_row(row: dict[str, str]) -> ObservationData | None:
     """Convert a CSV row into an observation.
 
-    Rows without a usable position give None.
+    Args:
+        row: CSV row keyed by column name.
+
+    Returns:
+        The observation, or None for rows without a usable time, position
+        or ICAO24 address.
     """
     fetched_at = _ts(row.get("time"))
     lat, lon = _float(row.get("lat")), _float(row.get("lon"))
@@ -64,7 +86,15 @@ def parse_row(row: dict[str, str]) -> ObservationData | None:
     )
 
 
-def open_text(path: Path):
+def open_text(path: Path) -> TextIO:
+    """Open a CSV file as text, decompressing it on the fly if gzipped.
+
+    Args:
+        path: path to a `.csv` or `.csv.gz` file.
+
+    Returns:
+        A UTF-8 text stream suitable for `csv.DictReader`.
+    """
     if path.suffix == ".gz":
         return io.TextIOWrapper(
             gzip.open(path, "rb"), encoding="utf-8", newline=""
@@ -73,7 +103,17 @@ def open_text(path: Path):
 
 
 def iter_observations(path: Path, max_rows: int) -> Iterator[ObservationData]:
-    """Yield up to `max_rows` valid observations, streaming the file."""
+    """Yield up to `max_rows` valid observations, streaming the file.
+
+    Invalid rows are skipped and do not count towards `max_rows`.
+
+    Args:
+        path: path to the CSV file.
+        max_rows: maximum number of observations to yield.
+
+    Yields:
+        Observations in file order.
+    """
     count = 0
     with open_text(path) as handle:
         for row in csv.DictReader(handle):
@@ -89,7 +129,18 @@ def iter_observations(path: Path, max_rows: int) -> Iterator[ObservationData]:
 def load_dataset(
     db: Session, path: Path, max_rows: int = 200_000
 ) -> IngestResult:
-    """Stream the CSV into the database in batches, running the rules."""
+    """Stream the CSV into the database in batches, running the rules.
+
+    Committing every BATCH_SIZE rows keeps memory bounded on large files.
+
+    Args:
+        db: open database session.
+        path: path to the CSV file.
+        max_rows: maximum number of observations to load.
+
+    Returns:
+        Counters of what was ingested.
+    """
     ingestor = Ingestor(db)
     pending = 0
     for data in iter_observations(path, max_rows):
