@@ -1,16 +1,19 @@
 """Ingestion pipeline: persist observations and run the rules on each."""
 
 from dataclasses import dataclass, field, replace
-from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.domain.aeronef import Aeronef
+from app.domain.alerte import Alerte
+from app.domain.depot import DepotAlertes
 from app.domain.moteur import MoteurRegles
 from app.domain.observation import ObservationData
 from app.domain.regles import Regle, regles_par_defaut
-from app.models import Aircraft, Alert, Observation, Rule
+from app.domain.service_alertes import ServiceAlertes
+from app.models import Aircraft, Observation, Rule
+from app.repositories.alertes import DepotAlertesSql
 
 
 @dataclass
@@ -29,9 +32,6 @@ class IngestResult:
             "rejected": self.rejected,
             "alerts_by_rule": self.alerts_by_rule,
         }
-
-
-ANTI_SPAM_SECONDS = 60  # at most one alert per aircraft and rule per 60 s
 
 
 def load_rules(db: Session) -> list[Regle]:
@@ -82,12 +82,16 @@ class Ingestor:
     Ingestor per batch.
     """
 
-    def __init__(self, db: Session):
+    def __init__(self, db: Session, depot: DepotAlertes | None = None):
         self.db = db
         self.engine = MoteurRegles(load_rules(db))
+        # The alert service only knows the DepotAlertes interface: the SQL
+        # implementation is the default, tests may pass another one.
+        if depot is None:
+            depot = DepotAlertesSql(db)
+        self.alerts = ServiceAlertes(depot)
         self.result = IngestResult()
         self._previous: dict[str, ObservationData | None] = {}
-        self._last_alert: dict[tuple[str, str], datetime | None] = {}
         self._aircraft: dict[str, Aircraft] = {}
 
     def _get_previous(self, icao24: str) -> ObservationData | None:
@@ -100,16 +104,6 @@ class Ingestor:
             )
             self._previous[icao24] = to_data(last) if last else None
         return self._previous[icao24]
-
-    def _get_last_alert(self, icao24: str, code: str) -> datetime | None:
-        key = (icao24, code)
-        if key not in self._last_alert:
-            self._last_alert[key] = self.db.scalar(
-                select(func.max(Alert.event_time)).where(
-                    Alert.icao24 == icao24, Alert.rule_code == code
-                )
-            )
-        return self._last_alert[key]
 
     def _upsert_aircraft(self, data: ObservationData) -> Aircraft:
         aircraft = self._aircraft.get(data.icao24) or self.db.get(
@@ -137,7 +131,7 @@ class Ingestor:
         self._aircraft[data.icao24] = aircraft
         return aircraft
 
-    def add(self, data: ObservationData) -> list[Alert]:
+    def add(self, data: ObservationData) -> list[Alerte]:
         try:
             aeronef = Aeronef(data.icao24, data.callsign, data.origin_country)
         except ValueError:
@@ -164,40 +158,19 @@ class Ingestor:
         self.db.add(observation)
         self.result.observations += 1
 
-        alerts: list[Alert] = []
         alertes = self.engine.evaluer(data, previous)
         if alertes:
             self.db.flush()  # need observation.id
-        for alerte in alertes:
-            last = self._get_last_alert(data.icao24, alerte.code_regle)
-            if last is not None and abs(
-                (data.fetched_at - last).total_seconds()
-            ) < (ANTI_SPAM_SECONDS):
-                continue
-            alert = Alert(
-                icao24=alerte.icao24,
-                rule_code=alerte.code_regle,
-                severity=alerte.criticite.value,
-                event_time=alerte.horodatage,
-                observed_value=alerte.valeur_observee,
-                threshold=alerte.seuil,
-                message=alerte.message,
-                observation_id=observation.id,
-                status="open",
-            )
-            self.db.add(alert)
-            alerts.append(alert)
-            self._last_alert[(data.icao24, alerte.code_regle)] = (
-                data.fetched_at
-            )
-            self.result.alerts += 1
+        saved = self.alerts.traiter(alertes, observation.id)
+        for alerte in saved:
             code = alerte.code_regle
+            self.result.alerts += 1
             self.result.alerts_by_rule[code] = (
                 self.result.alerts_by_rule.get(code, 0) + 1
             )
 
         self._previous[data.icao24] = data
-        return alerts
+        return saved
 
 
 def ingest_batch(
