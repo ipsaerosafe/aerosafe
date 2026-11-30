@@ -1,5 +1,7 @@
 """Authentication endpoints."""
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, Field
@@ -15,6 +17,8 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 class RegisterIn(BaseModel):
+    """Credentials submitted to create an account."""
+
     username: str = Field(
         min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$"
     )
@@ -22,6 +26,8 @@ class RegisterIn(BaseModel):
 
 
 class UserOut(BaseModel):
+    """Public view of a user account."""
+
     id: int
     username: str
     role: str
@@ -32,7 +38,19 @@ class UserOut(BaseModel):
 @router.post("/login")
 def login(
     form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
-):
+) -> dict[str, Any]:
+    """Exchange a username and password for a JWT access token.
+
+    Args:
+        form: OAuth2 password form with the username and password.
+        db: database session.
+
+    Returns:
+        The bearer access token with the user's name and role.
+
+    Raises:
+        HTTPException: 401 if the credentials are wrong.
+    """
     user = db.scalar(select(User).where(User.username == form.username))
     if user is None or not verify_password(form.password, user.password_hash):
         raise HTTPException(
@@ -51,10 +69,20 @@ def login(
 @router.post(
     "/register", response_model=UserOut, status_code=status.HTTP_201_CREATED
 )
-def register(payload: RegisterIn, db: Session = Depends(get_db)):
-    """Public registration always creates an Utilisateur.
+def register(payload: RegisterIn, db: Session = Depends(get_db)) -> User:
+    """Create an account; public registration always creates an Utilisateur.
 
     A `role` sent in the payload is ignored on purpose.
+
+    Args:
+        payload: the requested username and password.
+        db: database session.
+
+    Returns:
+        The created user, serialised by `UserOut`.
+
+    Raises:
+        HTTPException: 409 if the username is already taken.
     """
     if db.scalar(select(User).where(User.username == payload.username)):
         raise HTTPException(
@@ -71,5 +99,13 @@ def register(payload: RegisterIn, db: Session = Depends(get_db)):
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: User = Depends(get_current_user)):
+def me(user: User = Depends(get_current_user)) -> User:
+    """Return the authenticated user.
+
+    Args:
+        user: authenticated user.
+
+    Returns:
+        The current user, serialised by `UserOut`.
+    """
     return user
