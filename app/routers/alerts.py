@@ -16,6 +16,8 @@ router = APIRouter(prefix="/alerts", tags=["alerts"])
 
 
 class AlertOut(BaseModel):
+    """Alert raised by a rule, with the callsign of its aircraft."""
+
     id: int
     icao24: str
     callsign: str | None = None
@@ -31,11 +33,24 @@ class AlertOut(BaseModel):
 
 
 class AlertPatch(BaseModel):
+    """Status change requested on an alert."""
+
     status: Literal["open", "acknowledged"]
 
 
 def alert_out(alert: Alert, callsign: str | None = None) -> AlertOut:
-    data = {c: getattr(alert, c) for c in AlertOut.model_fields if c != "callsign"}
+    """Build the API representation of an alert.
+
+    Args:
+        alert: the stored alert.
+        callsign: callsign of the aircraft, if known.
+
+    Returns:
+        The alert with its callsign.
+    """
+    data = {
+        c: getattr(alert, c) for c in AlertOut.model_fields if c != "callsign"
+    }
     return AlertOut(**data, callsign=callsign)
 
 
@@ -48,7 +63,21 @@ def list_alerts(
     limit: int = Query(200, ge=1, le=2000),
     db: Session = Depends(get_db),
     _: User = Depends(get_current_user),
-):
+) -> list[AlertOut]:
+    """List alerts, most recent first, with optional filters.
+
+    Args:
+        icao24: only alerts of this aircraft (any case).
+        rule: only alerts of this rule code (any case).
+        severity: only alerts of this severity.
+        status: only alerts with this status.
+        limit: maximum number of alerts returned.
+        db: database session.
+        _: authenticated user (only checks the token).
+
+    Returns:
+        The matching alerts.
+    """
     query = (
         select(Alert, Aircraft.callsign)
         .join(Aircraft, Aircraft.icao24 == Alert.icao24)
@@ -72,7 +101,21 @@ def update_alert(
     payload: AlertPatch,
     db: Session = Depends(get_db),
     _: User = Depends(require_supervisor),
-):
+) -> AlertOut:
+    """Acknowledge or reopen an alert.
+
+    Args:
+        alert_id: identifier of the alert.
+        payload: the new status.
+        db: database session.
+        _: authenticated supervisor (only checks the role).
+
+    Returns:
+        The updated alert.
+
+    Raises:
+        HTTPException: 404 if the alert does not exist.
+    """
     alert = db.get(Alert, alert_id)
     if alert is None:
         raise HTTPException(404, "Alerte introuvable")

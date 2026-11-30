@@ -1,7 +1,8 @@
 """Stream an OpenSky state-vector CSV (.csv / .csv.gz) into the database.
 
-Rows go through the same ingest pipeline as live data (fetched_at = snapshot time of
-the row), so the rules engine generates alerts. Uses DATABASE_URL (PostgreSQL or SQLite).
+Rows go through the same ingest pipeline as live data (fetched_at =
+snapshot time of the row), so the rules engine generates alerts. Uses
+DATABASE_URL (PostgreSQL or SQLite).
 
   python scripts/load_dataset.py --max-rows 200000
 """
@@ -20,19 +21,27 @@ from app.services.dataset import load_dataset  # noqa: E402
 
 
 def main() -> int:
+    """Parse the command line and load the CSV into the database.
+
+    Returns:
+        Process exit code (0 on success, 1 if the file is missing).
+    """
     settings = get_settings()
     default_path = Path(settings.data_dir) / settings.dataset_file
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument("path", nargs="?", default=str(default_path))
-    parser.add_argument("--max-rows", type=int, default=200_000, help="défaut : 200000")
+    parser.add_argument(
+        "--max-rows", type=int, default=200_000, help="défaut : 200000"
+    )
     args = parser.parse_args()
 
     path = Path(args.path)
     if not path.is_file():
         print(
-            f"Fichier introuvable : {path}. Lancez d'abord scripts/download_dataset.py",
+            f"Fichier introuvable : {path}. "
+            "Lancez d'abord scripts/download_dataset.py",
             file=sys.stderr,
         )
         return 1

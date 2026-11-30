@@ -1,11 +1,30 @@
-line-length = 100
+# Configuration du linter Ruff. Le formatage est confié à Black
+# (voir pyproject.toml) ; les deux utilisent 79 caractères (PEP 8).
+line-length = 79
 target-version = "py312"
 extend-exclude = [".venv", "node_modules", "app/static/vendor"]
 
 [lint]
-select = ["E", "F", "I", "B", "UP", "SIM"]
-ignore = ["B008"]  # FastAPI Depends() in defaults
+select = [
+    "E", "W",   # pycodestyle (PEP 8)
+    "F",        # pyflakes : imports et variables inutilisés
+    "N",        # pep8-naming : snake_case, CONSTANTES, Classes
+    "I",        # ordre des imports
+    "B",        # bugs fréquents
+    "UP",       # syntaxe Python moderne
+    "SIM",      # simplifications
+    "D",        # docstrings (PEP 257, style Google)
+    "ANN",      # annotations de type
+]
+ignore = [
+    "B008",     # FastAPI : Depends() dans les valeurs par défaut
+    "ANN401",   # Any est parfois le bon type (JSON OpenSky)
+]
+
+[lint.pydocstyle]
+convention = "google"
 
 [lint.per-file-ignores]
-"tests/*" = ["B905", "E501"]
-"scripts/ui_check.py" = ["E501"]
+# Les noms de tests décrivent déjà le cas testé : docstring de module
+# obligatoire, docstring et annotations par test facultatives.
+"tests/*" = ["B905", "D101", "D102", "D103", "ANN"]

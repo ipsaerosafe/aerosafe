@@ -11,6 +11,8 @@ const state = {
   map: null,
   markers: new Map(),
   trackLayer: null,
+  view: "2d",
+  traj: null,
   charts: {},
 };
 
@@ -20,7 +22,7 @@ const isSup = () => state.role === "superviseur";
 
 const SEV_LABEL = { medium: "Moyenne", high: "Haute", critical: "Critique" };
 const STATUS_LABEL = { open: "Ouverte", acknowledged: "Acquittée" };
-const SEV_COLOR = { medium: "#fbbf24", high: "#fb923c", critical: "#f87171" };
+const SEV_COLOR = { medium: "#8b93a1", high: "#ffc107", critical: "#ff5a4f" };
 const FEATURE_LABEL = {
   d_altitude: "variation d'altitude",
   d_speed: "variation de vitesse",
@@ -139,7 +141,12 @@ function showTab(name) {
   if ((name === "dashboard" || name === "rules") && !isSup()) name = "map";
   $$(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
   $$(".tabpanel").forEach((p) => { p.hidden = p.id !== `tab-${name}`; });
-  if (name === "map") { initMap(); loadAircraft(); setTimeout(() => state.map.invalidateSize(), 50); }
+  if (name === "map") {
+    initMap();
+    loadAircraft();
+    setTimeout(() => state.map.invalidateSize(), 50);
+    if (!state.viewChosen) { state.viewChosen = true; setView("3d"); } // globe is the default view
+  }
   if (name === "alerts") loadAlerts();
   if (name === "dashboard") loadDashboard();
   if (name === "rules") loadRules();
@@ -156,9 +163,22 @@ function initMap() {
   state.trackLayer = L.layerGroup().addTo(state.map);
 }
 
-function planeIcon(heading, selected) {
-  const svg = `<svg width="22" height="22" viewBox="0 0 24 24" style="transform:rotate(${Number(heading) || 0}deg)">
-    <path fill="currentColor" stroke="#04111c" stroke-width="0.8" d="M12 1.5c.9 0 1.5.8 1.5 1.8V9l8 5v2l-8-2.3V19l2 1.5V22L12 21l-3.5 1v-1.5l2-1.5v-5.3l-8 2.3v-2l8-5V3.3c0-1 .6-1.8 1.5-1.8z"/></svg>`;
+const ALT_RAMP = [[0, [255, 212, 0]], [1500, [155, 224, 0]], [3500, [31, 209, 107]], [6000, [20, 200, 200]], [9000, [47, 123, 255]], [12000, [138, 77, 255]]];
+function altCss(m) {
+  const v = Math.max(0, m || 0);
+  for (let i = 1; i < ALT_RAMP.length; i++) {
+    if (v <= ALT_RAMP[i][0]) {
+      const [a, ca] = ALT_RAMP[i - 1], [b, cb] = ALT_RAMP[i], t = (v - a) / (b - a);
+      return `rgb(${ca.map((c, k) => Math.round(c + (cb[k] - c) * t)).join(",")})`;
+    }
+  }
+  return "rgb(138,77,255)";
+}
+
+function planeIcon(heading, selected, altitude, alerts) {
+  const color = selected ? "#fff" : alerts ? "#ff5a4f" : altCss(altitude);
+  const svg = `<svg width="22" height="22" viewBox="0 0 24 24" style="color:${color};transform:rotate(${Number(heading) || 0}deg)">
+    <path fill="currentColor" stroke="#0e1116" stroke-width="1" d="M12 1.5c.9 0 1.5.8 1.5 1.8V9l8 5v2l-8-2.3V19l2 1.5V22L12 21l-3.5 1v-1.5l2-1.5v-5.3l-8 2.3v-2l8-5V3.3c0-1 .6-1.8 1.5-1.8z"/></svg>`;
   return L.divIcon({
     html: svg,
     className: `plane${selected ? " sel" : ""}`,
@@ -169,12 +189,13 @@ function planeIcon(heading, selected) {
 
 async function loadAircraft(q = "") {
   try {
-    const params = new URLSearchParams({ limit: "500" });
+    const params = new URLSearchParams({ limit: "2000" });
     if (q) params.set("q", q);
     state.aircraft = await api(`/aircraft?${params}`);
   } catch (err) { toast(err.message, true); return; }
   renderResults();
   renderMarkers();
+  syncGlobe();
 }
 
 function renderResults() {
@@ -187,11 +208,11 @@ function renderResults() {
   list.innerHTML = state.aircraft.map((a) => `
     <li data-icao="${esc(a.icao24)}" class="${a.icao24 === state.selected ? "sel" : ""}">
       <span><span class="cs">${esc(a.callsign || "—")}</span><br><span class="muted small">${esc(a.icao24)} · ${esc(a.origin_country || "?")}</span></span>
-      <span class="pill ${a.alert_count ? "" : "none"}">${a.alert_count} alerte(s)</span>
+      <span class="count ${a.alert_count ? "hot" : ""}" title="${a.alert_count} alerte(s)">${a.alert_count || ""}</span>
     </li>`).join("");
 }
 
-function renderMarkers() {
+function renderMarkers({ keepView = false } = {}) {
   state.markers.forEach((m) => m.remove());
   state.markers.clear();
   const bounds = [];
@@ -199,14 +220,72 @@ function renderMarkers() {
     const o = a.last_observation;
     if (!o || o.latitude === null || o.longitude === null) continue;
     const marker = L.marker([o.latitude, o.longitude], {
-      icon: planeIcon(o.heading, a.icao24 === state.selected),
+      icon: planeIcon(o.heading, a.icao24 === state.selected, o.baro_altitude, a.alert_count),
       title: a.callsign || a.icao24,
     }).addTo(state.map);
     marker.on("click", () => selectAircraft(a.icao24));
     state.markers.set(a.icao24, marker);
     bounds.push([o.latitude, o.longitude]);
   }
-  if (bounds.length && !state.selected) state.map.fitBounds(bounds, { padding: [40, 40], maxZoom: 9 });
+  if (bounds.length && !state.selected && !keepView && state.view === "2d") state.map.fitBounds(bounds, { padding: [40, 40], maxZoom: 9 });
+}
+
+function syncGlobe() {
+  if (state.view !== "3d" || !Globe.ready) return;
+  Globe.setAircraft(state.aircraft, state.selected);
+  if (state.traj) Globe.drawTrack(state.traj.points, { fit: false });
+}
+
+async function setView(view) {
+  if (view === state.view) return;
+  if (view === "3d") {
+    try {
+      await Globe.ensure((icao) => selectAircraft(icao));
+    } catch (err) { toast(err.message, true); return; }
+  }
+  state.view = view;
+  $("#view-2d").classList.toggle("on", view === "2d");
+  $("#view-3d").classList.toggle("on", view === "3d");
+  $("#map").classList.toggle("off", view === "3d");
+  $("#globe").classList.toggle("off", view === "2d");
+  if (view === "3d") {
+    Globe.setActive(true);
+    syncGlobe();
+    if (state.selected) Globe.select(state.selected);
+  } else {
+    Globe.setActive(false);
+    state.map.invalidateSize();
+  }
+}
+
+async function loadPhoto(icao24) {
+  try {
+    const p = await api(`/aircraft/${icao24}/photo`);
+    const box = $("#photo");
+    if (!p.available || !box || state.selected !== icao24) return;
+    const credit = `Photo : ${esc(p.photographer || "inconnu")} · Planespotters.net`;
+    box.innerHTML = `<img src="${esc(p.src)}" alt="Photo de l'aéronef ${esc(icao24)}" referrerpolicy="no-referrer">
+      <figcaption>${p.link ? `<a href="${esc(p.link)}" target="_blank" rel="noopener noreferrer">${credit}</a>` : credit}</figcaption>`;
+    box.hidden = false;
+  } catch { /* photo is optional */ }
+}
+
+let liveTimer = null;
+function startLive() {
+  clearInterval(liveTimer);
+  liveTimer = setInterval(async () => {
+    if (document.hidden || $("#tab-map")?.hidden) return;
+    const q = $("#search-q").value.trim();
+    try {
+      const params = new URLSearchParams({ limit: "2000" });
+      if (q) params.set("q", q);
+      state.aircraft = await api(`/aircraft?${params}`);
+    } catch { return; }
+    renderResults();
+    renderMarkers({ keepView: true });
+    syncGlobe();
+    $("#live-stamp").textContent = `Mis à jour ${new Date().toISOString().slice(11, 19)} UTC`;
+  }, 10000);
 }
 
 async function selectAircraft(icao24) {
@@ -214,8 +293,9 @@ async function selectAircraft(icao24) {
   $$("#results li").forEach((li) => li.classList.toggle("sel", li.dataset.icao === icao24));
   state.aircraft.forEach((a) => {
     const m = state.markers.get(a.icao24);
-    if (m && a.last_observation) m.setIcon(planeIcon(a.last_observation.heading, a.icao24 === icao24));
+    if (m && a.last_observation) m.setIcon(planeIcon(a.last_observation.heading, a.icao24 === icao24, a.last_observation.baro_altitude, a.alert_count));
   });
+  if (state.view === "3d") Globe.select(icao24);
   const detail = $("#detail");
   detail.innerHTML = `<div class="muted">Chargement…</div>`;
   try {
@@ -225,8 +305,11 @@ async function selectAircraft(icao24) {
       api(`/aircraft/${icao24}/anomaly`),
       api(`/alerts?icao24=${icao24}&limit=100`),
     ]);
+    state.traj = traj;
     drawTrajectory(traj);
+    if (state.view === "3d") Globe.drawTrack(traj.points);
     renderDetail(info, traj, anomaly, alerts);
+    loadPhoto(icao24);
   } catch (err) {
     detail.innerHTML = `<div class="error">${esc(err.message)}</div>`;
   }
@@ -237,11 +320,11 @@ function drawTrajectory(traj) {
   const pts = traj.points;
   if (!pts.length) return;
   const latlngs = pts.map((p) => [p.lat, p.lon]);
-  L.polyline(latlngs, { color: "#38bdf8", weight: 3, opacity: 0.9 }).addTo(state.trackLayer);
-  L.circleMarker(latlngs[0], { radius: 5, color: "#4ade80", fillColor: "#4ade80", fillOpacity: 1 })
+  L.polyline(latlngs, { color: "#ffc107", weight: 2, opacity: 1 }).addTo(state.trackLayer);
+  L.circleMarker(latlngs[0], { radius: 5, color: "#4cc38a", fillColor: "#4cc38a", fillOpacity: 1 })
     .bindTooltip("Départ").addTo(state.trackLayer);
   for (const p of pts.filter((q) => q.alert)) {
-    L.circleMarker([p.lat, p.lon], { radius: 7, color: "#fff", weight: 1, fillColor: "#f87171", fillOpacity: 1 })
+    L.circleMarker([p.lat, p.lon], { radius: 7, color: "#fff", weight: 1, fillColor: "#ff5a4f", fillOpacity: 1 })
       .bindTooltip(`Alerte · ${fmtTime(p.t)} UTC`).addTo(state.trackLayer);
   }
   state.map.fitBounds(L.latLngBounds(latlngs), { padding: [50, 50], maxZoom: 10 });
@@ -258,6 +341,7 @@ function renderDetail(info, traj, anomaly, alerts) {
     : `<div class="muted">Aucune alerte pour cet aéronef.</div>`;
   const worst = anomaly.scores.reduce((m, x) => (x.score > (m?.score ?? -1) ? x : m), null);
   $("#detail").innerHTML = `
+    <figure id="photo" class="photo" hidden></figure>
     <div class="head"><h2>${esc(info.callsign || info.icao24)}</h2><span class="muted">${esc(info.icao24)}</span></div>
     <div class="muted small">${esc(info.origin_country || "Pays inconnu")} · vu de ${esc(fmtTime(info.first_seen))} à ${esc(fmtTime(info.last_seen))} UTC</div>
     <h3>Paramètres de vol (dernière observation)</h3>
@@ -293,7 +377,7 @@ function renderDetail(info, traj, anomaly, alerts) {
 }
 
 function themeColors() {
-  return { grid: "rgba(143,160,189,.18)", tick: "#8fa0bd", text: "#e6edf7" };
+  return { grid: "rgba(139,147,161,.16)", tick: "#8b93a1", text: "#e8eaee" };
 }
 
 function drawFlightChart(points) {
@@ -305,8 +389,8 @@ function drawFlightChart(points) {
     data: {
       labels,
       datasets: [
-        { label: "Altitude (m)", data: points.map((p) => p.altitude), borderColor: "#38bdf8", yAxisID: "y", pointRadius: points.map((p) => (p.alert ? 5 : 0)), pointBackgroundColor: "#f87171", tension: 0.2 },
-        { label: "Vitesse (m/s)", data: points.map((p) => p.speed), borderColor: "#fbbf24", yAxisID: "y1", pointRadius: points.map((p) => (p.alert ? 5 : 0)), pointBackgroundColor: "#f87171", tension: 0.2 },
+        { label: "Altitude (m)", data: points.map((p) => p.altitude), borderColor: "#ffc107", yAxisID: "y", pointRadius: points.map((p) => (p.alert ? 5 : 0)), pointBackgroundColor: "#ff5a4f", tension: 0.2 },
+        { label: "Vitesse (m/s)", data: points.map((p) => p.speed), borderColor: "#c9d1de", yAxisID: "y1", pointRadius: points.map((p) => (p.alert ? 5 : 0)), pointBackgroundColor: "#ff5a4f", tension: 0.2 },
       ],
     },
     options: {
@@ -315,8 +399,8 @@ function drawFlightChart(points) {
       plugins: { legend: { labels: { color: c.text } } },
       scales: {
         x: { ticks: { color: c.tick, maxTicksLimit: 5, maxRotation: 0 }, grid: { color: c.grid } },
-        y: { position: "left", ticks: { color: "#38bdf8" }, grid: { color: c.grid } },
-        y1: { position: "right", ticks: { color: "#fbbf24" }, grid: { drawOnChart: false } },
+        y: { position: "left", ticks: { color: "#ffc107" }, grid: { color: c.grid } },
+        y1: { position: "right", ticks: { color: "#c9d1de" }, grid: { drawOnChart: false } },
       },
     },
   });
@@ -324,7 +408,7 @@ function drawFlightChart(points) {
 
 /* ---------- alerts ---------- */
 async function loadAlerts() {
-  const params = new URLSearchParams({ limit: "500" });
+  const params = new URLSearchParams({ limit: "2000" });
   const filters = { icao24: $("#f-icao").value.trim(), rule: $("#f-rule").value, severity: $("#f-severity").value, status: $("#f-status").value };
   Object.entries(filters).forEach(([k, v]) => v && params.set(k, v));
   let alerts;
@@ -332,19 +416,19 @@ async function loadAlerts() {
   $("#alerts-count").textContent = `${alerts.length} alerte(s)`;
   const body = $("#alerts-table tbody");
   if (!alerts.length) {
-    body.innerHTML = `<tr><td colspan="9" class="muted">Aucune alerte.</td></tr>`;
+    body.innerHTML = `<tr><td colspan="8" class="muted">Aucune alerte.</td></tr>`;
     return;
   }
   body.innerHTML = alerts.map((a) => `
-    <tr>
-      <td>${esc(fmtTime(a.event_time))}</td>
-      <td>${esc(a.callsign || "—")}<br><span class="muted small">${esc(a.icao24)}</span></td>
-      <td><b>${esc(a.rule_code)}</b></td>
-      <td><span class="sev ${esc(a.severity)}">${esc(SEV_LABEL[a.severity])}</span></td>
-      <td>${num(a.observed_value)}</td><td>${num(a.threshold)}</td>
-      <td class="msg">${esc(a.message)}</td>
-      <td class="status-${esc(a.status)}">${esc(STATUS_LABEL[a.status])}</td>
-      ${isSup() ? `<td><button class="btn small" data-ack="${a.id}" data-status="${a.status === "open" ? "acknowledged" : "open"}">${a.status === "open" ? "Acquitter" : "Rouvrir"}</button></td>` : ""}
+    <tr class="sev-${esc(a.severity)} ${a.status === "acknowledged" ? "ack" : ""}">
+      <td class="nowrap">${esc(fmtTime(a.event_time).slice(11))}<br><span class="muted small">${esc(fmtTime(a.event_time).slice(0, 10))}</span></td>
+      <td>${esc(a.callsign || "—")}<br><span class="muted small mono">${esc(a.icao24)}</span></td>
+      <td class="mono">${esc(a.rule_code)}</td>
+      <td class="sev ${esc(a.severity)}">${esc(SEV_LABEL[a.severity])}</td>
+      <td class="nowrap"><b>${num(a.observed_value)}</b><br><span class="muted small">seuil ${num(a.threshold)}</span></td>
+      <td class="msg muted">${esc(a.message)}</td>
+      <td class="nowrap">${a.status === "acknowledged" ? "Acquittée" : "Ouverte"}</td>
+      ${isSup() ? `<td><button class="linkbtn" data-ack="${a.id}" data-status="${a.status === "open" ? "acknowledged" : "open"}">${a.status === "open" ? "Acquitter" : "Rouvrir"}</button></td>` : ""}
     </tr>`).join("");
 }
 
@@ -378,13 +462,13 @@ async function loadDashboard() {
   const codes = ["R1", "R2", "R3", "R4", "R5"];
   upsertChart("rules", "#chart-rules", {
     type: "bar",
-    data: { labels: codes, datasets: [{ label: "Alertes", data: codes.map((k) => summary.by_rule[k] || 0), backgroundColor: "#38bdf8", borderRadius: 4 }] },
+    data: { labels: codes, datasets: [{ label: "Alertes", data: codes.map((k) => summary.by_rule[k] || 0), backgroundColor: "#ffc107", borderRadius: 0 }] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } },
       scales: { x: { ticks: { color: c.tick }, grid: { display: false } }, y: { beginAtZero: true, ticks: { color: c.tick, precision: 0 }, grid: { color: c.grid } } } },
   });
   upsertChart("timeline", "#chart-timeline", {
     type: "line",
-    data: { labels: summary.timeline.map((b) => fmtTime(b.bucket).slice(11, 16)), datasets: [{ label: "Alertes", data: summary.timeline.map((b) => b.count), borderColor: "#f87171", backgroundColor: "rgba(248,113,113,.2)", fill: true, tension: 0.25 }] },
+    data: { labels: summary.timeline.map((b) => fmtTime(b.bucket).slice(11, 16)), datasets: [{ label: "Alertes", data: summary.timeline.map((b) => b.count), borderColor: "#ff5a4f", fill: false, tension: 0.25 }] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } },
       scales: { x: { ticks: { color: c.tick }, grid: { color: c.grid } }, y: { beginAtZero: true, ticks: { color: c.tick, precision: 0 }, grid: { color: c.grid } } } },
   });
@@ -462,6 +546,8 @@ async function init() {
   $("#results").addEventListener("click", (e) => { const li = e.target.closest("li[data-icao]"); if (li) selectAircraft(li.dataset.icao); });
   $("#alert-filters").addEventListener("submit", (e) => { e.preventDefault(); loadAlerts(); });
   $("#f-reset").addEventListener("click", () => { $("#alert-filters").reset(); loadAlerts(); });
+  $("#view-2d").addEventListener("click", () => setView("2d"));
+  $("#view-3d").addEventListener("click", () => setView("3d"));
   $("#alerts-table").addEventListener("click", onAckClick);
   $("#rules-table").addEventListener("click", onRuleSave);
   $("#btn-simulate").addEventListener("click", (e) => runAction(e.target, "Simulation", "/ingest/simulate", {}));
@@ -469,6 +555,7 @@ async function init() {
   $("#btn-dataset").addEventListener("click", (e) => runAction(e.target, "Chargement du jeu de données", "/ingest/dataset", { max_rows: 200000 }));
   $("#btn-refresh").addEventListener("click", loadDashboard);
 
+  startLive();
   const saved = storeGet("aerosafe.token");
   if (saved) {
     state.token = saved;
