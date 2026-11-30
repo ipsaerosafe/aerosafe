@@ -15,7 +15,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 class RegisterIn(BaseModel):
-    username: str = Field(min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$")
+    username: str = Field(
+        min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$"
+    )
     password: str = Field(min_length=6, max_length=128)
 
 
@@ -28,7 +30,9 @@ class UserOut(BaseModel):
 
 
 @router.post("/login")
-def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login(
+    form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)
+):
     user = db.scalar(select(User).where(User.username == form.username))
     if user is None or not verify_password(form.password, user.password_hash):
         raise HTTPException(
@@ -44,11 +48,18 @@ def login(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get
     }
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", response_model=UserOut, status_code=status.HTTP_201_CREATED
+)
 def register(payload: RegisterIn, db: Session = Depends(get_db)):
-    """Public registration always creates an Utilisateur, whatever the payload says."""
+    """Public registration always creates an Utilisateur.
+
+    A `role` sent in the payload is ignored on purpose.
+    """
     if db.scalar(select(User).where(User.username == payload.username)):
-        raise HTTPException(status.HTTP_409_CONFLICT, "Ce nom d'utilisateur existe déjà")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Ce nom d'utilisateur existe déjà"
+        )
     user = User(
         username=payload.username,
         password_hash=hash_password(payload.password),

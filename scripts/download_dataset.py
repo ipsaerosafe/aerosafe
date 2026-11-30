@@ -1,13 +1,15 @@
 """Download a sample of the OpenSky Network open state-vector dataset.
 
-Source: OpenSky public data samples (S3, no account needed)
-  https://s3.opensky-network.org/data-samples/states/<date>/<hour>/states_<date>-<hour>.csv.tar
-Each .tar wraps a single `states_<date>-<hour>.csv.gz` (about 140 MB for one hour).
-Browse: https://opensky-network.org/data/datasets
+Source: OpenSky public data samples (S3, no account needed), URL pattern
+  https://s3.opensky-network.org/data-samples/states/
+  <date>/<hour>/states_<date>-<hour>.csv.tar
+Each .tar wraps a single `states_<date>-<hour>.csv.gz` (about 140 MB for
+one hour). Browse: https://opensky-network.org/data/datasets
 
-Only the first `--max-mb` megabytes of the archive are downloaded by default: the
-CSV is gzip-compressed and chronologically ordered, so a truncated stream still
-yields thousands of valid rows. Output: data/opensky_states_sample.csv.gz
+Only the first `--max-mb` megabytes of the archive are downloaded by
+default: the CSV is gzip-compressed and chronologically ordered, so a
+truncated stream still yields thousands of valid rows.
+Output: data/opensky_states_sample.csv.gz
 """
 
 import argparse
@@ -27,11 +29,16 @@ def build_url(date: str, hour: int) -> str:
 
 
 def download(url: str, dest: Path, max_mb: float) -> int:
-    """Stream the tar, skip its header, decompress the gzip member and write plain-gzip CSV."""
+    """Stream the tar and write its gzip CSV member to `dest`.
+
+    The tar header is skipped and the member is decompressed on the fly.
+    """
     limit = int(max_mb * 1024 * 1024)
     written = 0
     with (
-        httpx.stream("GET", url, timeout=60, follow_redirects=True) as response,
+        httpx.stream(
+            "GET", url, timeout=60, follow_redirects=True
+        ) as response,
         gzip.open(dest, "wb") as out,
     ):
         response.raise_for_status()
@@ -43,7 +50,9 @@ def download(url: str, dest: Path, max_mb: float) -> int:
             if not header_skipped:
                 if len(buffer) < TAR_BLOCK:
                     continue
-                buffer = buffer[TAR_BLOCK:]  # tar header of the single .csv.gz member
+                buffer = buffer[
+                    TAR_BLOCK:
+                ]  # tar header of the single .csv.gz member
                 header_skipped = True
             try:
                 data = inflater.decompress(buffer)
@@ -53,7 +62,10 @@ def download(url: str, dest: Path, max_mb: float) -> int:
             out.write(data)
             written += len(data)
             if received // (1 << 22) != (received - len(chunk)) // (1 << 22):
-                print(f"  {received / 1e6:5.1f} MB reçus -> {written / 1e6:6.1f} MB de CSV")
+                print(
+                    f"  {received / 1e6:5.1f} MB reçus -> "
+                    f"{written / 1e6:6.1f} MB de CSV"
+                )
             if received >= limit:
                 break
         # drop a possibly truncated last line
@@ -61,7 +73,7 @@ def download(url: str, dest: Path, max_mb: float) -> int:
 
 
 def trim_last_partial_line(path: Path) -> None:
-    """A truncated download ends mid-line: rewrite the file without the last partial line."""
+    """Drop the partial last line left by a truncated download."""
     tmp = path.with_suffix(".tmp")
     with gzip.open(path, "rb") as src, gzip.open(tmp, "wb") as dst:
         previous = None
@@ -80,13 +92,22 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
     )
     parser.add_argument(
-        "--date", default="2022-06-27", help="jour disponible (défaut : 2022-06-27)"
+        "--date",
+        default="2022-06-27",
+        help="jour disponible (défaut : 2022-06-27)",
     )
-    parser.add_argument("--hour", type=int, default=12, help="heure UTC 0-23 (défaut : 12)")
     parser.add_argument(
-        "--max-mb", type=float, default=25, help="Mo d'archive à télécharger (défaut : 25)"
+        "--hour", type=int, default=12, help="heure UTC 0-23 (défaut : 12)"
     )
-    parser.add_argument("--output", default="data/opensky_states_sample.csv.gz")
+    parser.add_argument(
+        "--max-mb",
+        type=float,
+        default=25,
+        help="Mo d'archive à télécharger (défaut : 25)",
+    )
+    parser.add_argument(
+        "--output", default="data/opensky_states_sample.csv.gz"
+    )
     args = parser.parse_args()
 
     dest = Path(args.output)
@@ -96,7 +117,10 @@ def main() -> int:
     try:
         written = download(url, dest, args.max_mb)
     except (httpx.HTTPError, OSError) as exc:
-        print(f"ÉCHEC du téléchargement ({type(exc).__name__}: {exc}).", file=sys.stderr)
+        print(
+            f"ÉCHEC du téléchargement ({type(exc).__name__}: {exc}).",
+            file=sys.stderr,
+        )
         print(
             "Repli : `python scripts/poll_opensky.py --minutes 10` (API live) "
             "ou le simulateur (POST /api/ingest/simulate).",
@@ -105,7 +129,10 @@ def main() -> int:
         dest.unlink(missing_ok=True)
         return 1
     trim_last_partial_line(dest)
-    print(f"OK : {dest} ({dest.stat().st_size / 1e6:.1f} Mo gzip, {written / 1e6:.0f} Mo de CSV)")
+    print(
+        f"OK : {dest} ({dest.stat().st_size / 1e6:.1f} Mo gzip, "
+        f"{written / 1e6:.0f} Mo de CSV)"
+    )
     return 0
 
 

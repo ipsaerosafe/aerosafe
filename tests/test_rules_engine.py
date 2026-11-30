@@ -72,7 +72,9 @@ def test_heading_wrap_around():
     assert heading_delta(20, 350) == 30
     assert heading_delta(0, 180) == 180
     assert codes(obs(30, heading=20.0), obs(0, heading=350.0)) == set()
-    assert codes(obs(30, heading=60.0), obs(0, heading=350.0)) == {"R5"}  # 70 deg
+    assert codes(obs(30, heading=60.0), obs(0, heading=350.0)) == {
+        "R5"
+    }  # 70 deg
 
 
 def test_disabled_rule_is_ignored():
@@ -102,7 +104,10 @@ def test_variation_rules_skip_out_of_order():
 
 
 def test_missing_values_do_not_crash():
-    assert codes(obs(30, baro_altitude=None, velocity=None, heading=None), obs(0)) == set()
+    assert (
+        codes(obs(30, baro_altitude=None, velocity=None, heading=None), obs(0))
+        == set()
+    )
     assert codes(obs(0, last_contact=None, time_position=None)) == set()
 
 
@@ -113,7 +118,13 @@ def test_variation_rules_skip_on_ground_taxiing():
 
 @pytest.mark.parametrize(
     "value,expected",
-    [(1000, "medium"), (1999, "medium"), (2000, "high"), (2999, "high"), (3000, "critical")],
+    [
+        (1000, "medium"),
+        (1999, "medium"),
+        (2000, "high"),
+        (2999, "high"),
+        (3000, "critical"),
+    ],
 )
 def test_severity(value, expected):
     assert severity_for(value, 1000) == expected

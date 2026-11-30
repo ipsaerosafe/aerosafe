@@ -35,7 +35,9 @@ class AlertPatch(BaseModel):
 
 
 def alert_out(alert: Alert, callsign: str | None = None) -> AlertOut:
-    data = {c: getattr(alert, c) for c in AlertOut.model_fields if c != "callsign"}
+    data = {
+        c: getattr(alert, c) for c in AlertOut.model_fields if c != "callsign"
+    }
     return AlertOut(**data, callsign=callsign)
 
 

@@ -13,9 +13,19 @@ and use `-score_samples` normalised to [0, 1] instead of `score`.
 import statistics
 from dataclasses import dataclass
 
-from app.services.rules_engine import ObservationData, comparable, heading_delta
+from app.services.rules_engine import (
+    ObservationData,
+    comparable,
+    heading_delta,
+)
 
-FEATURES = ("d_altitude", "d_speed", "d_heading", "contact_age", "position_age")
+FEATURES = (
+    "d_altitude",
+    "d_speed",
+    "d_heading",
+    "contact_age",
+    "position_age",
+)
 ANOMALY_THRESHOLD = 0.5
 Z_HALF = 3.5  # robust z-score mapped to a 0.5 score
 MAD_SCALE = 1.4826  # makes MAD comparable to a standard deviation
@@ -28,16 +38,27 @@ MIN_SCALE = {
 }
 
 
-def features(current: ObservationData, previous: ObservationData | None) -> dict[str, float]:
+def features(
+    current: ObservationData, previous: ObservationData | None
+) -> dict[str, float]:
     """Feature vector for `current`; missing values default to 0."""
     f = dict.fromkeys(FEATURES, 0.0)
     if current.last_contact is not None:
-        f["contact_age"] = (current.fetched_at - current.last_contact).total_seconds()
+        f["contact_age"] = (
+            current.fetched_at - current.last_contact
+        ).total_seconds()
     if current.time_position is not None:
-        f["position_age"] = (current.fetched_at - current.time_position).total_seconds()
+        f["position_age"] = (
+            current.fetched_at - current.time_position
+        ).total_seconds()
     if comparable(current, previous):
-        if current.baro_altitude is not None and previous.baro_altitude is not None:
-            f["d_altitude"] = abs(current.baro_altitude - previous.baro_altitude)
+        if (
+            current.baro_altitude is not None
+            and previous.baro_altitude is not None
+        ):
+            f["d_altitude"] = abs(
+                current.baro_altitude - previous.baro_altitude
+            )
         if current.velocity is not None and previous.velocity is not None:
             f["d_speed"] = abs(current.velocity - previous.velocity)
         if current.heading is not None and previous.heading is not None:
@@ -45,8 +66,10 @@ def features(current: ObservationData, previous: ObservationData | None) -> dict
     return f
 
 
-def feature_matrix(observations: list[ObservationData]) -> list[dict[str, float]]:
-    """Features for a chronologically sorted list of one aircraft's observations."""
+def feature_matrix(
+    observations: list[ObservationData],
+) -> list[dict[str, float]]:
+    """Features for one aircraft's observations, in chronological order."""
     rows, previous = [], None
     for obs in observations:
         rows.append(features(obs, previous))
@@ -75,7 +98,9 @@ def fit(rows: list[dict[str, float]]) -> FittedModel:
     return FittedModel(medians, scales, len(rows))
 
 
-def score(model: FittedModel, row: dict[str, float]) -> tuple[float, str | None]:
+def score(
+    model: FittedModel, row: dict[str, float]
+) -> tuple[float, str | None]:
     """Returns (score in [0, 1], name of the most anomalous feature)."""
     best_z, best_name = 0.0, None
     for name in FEATURES:
