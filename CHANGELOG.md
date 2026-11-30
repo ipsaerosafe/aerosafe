@@ -2,6 +2,15 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Corrigé
+- L'acquittement d'une alerte passe par `Alert.change_status()`, qui refuse un statut inconnu (`ValueError`), au lieu d'une affectation directe dans la route.
+
+### Supprimé
+- `Alerte.acquitter()` et `Alerte.statut` du domaine : jamais utilisés par l'application, et contraires à l'interface qui permet de rouvrir une alerte.
+- Constantes `SEVERITIES` et `STATUSES` de `app/models.py`, doublons des énumérations `Criticite` et `StatutAlerte`.
+
 ## [2.0.0] — 2026-11-30
 
 Refonte orientée objet du moteur de règles et mise aux normes PEP 8 / PEP 257.
