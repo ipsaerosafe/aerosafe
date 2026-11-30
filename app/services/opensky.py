@@ -2,6 +2,7 @@
 
 import time
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 
@@ -13,14 +14,32 @@ class OpenSkyError(Exception):
     """Raised with a readable message when OpenSky cannot be reached."""
 
 
-def _ts(value) -> datetime | None:
+def _ts(value: Any) -> datetime | None:
+    """Convert an OpenSky Unix timestamp into a naive UTC datetime.
+
+    Args:
+        value: seconds since the epoch (int or float), or None.
+
+    Returns:
+        The datetime, or None when the value is missing.
+    """
     if value is None:
         return None
     return datetime.fromtimestamp(int(value), UTC).replace(tzinfo=None)
 
 
-def parse_states(payload: dict) -> list[ObservationData]:
-    """Convert an OpenSky /states/all payload into observations."""
+def parse_states(payload: dict[str, Any]) -> list[ObservationData]:
+    """Convert an OpenSky /states/all payload into observations.
+
+    State vectors without a position are dropped.
+
+    Args:
+        payload: decoded JSON response, with `time` and `states` keys.
+
+    Returns:
+        One observation per positioned state vector, all stamped with the
+        payload time (or now if it is missing).
+    """
     fetched_at = _ts(payload.get("time")) or datetime.now(UTC).replace(
         tzinfo=None
     )
@@ -48,14 +67,27 @@ def parse_states(payload: dict) -> list[ObservationData]:
     return result
 
 
-_token_cache: dict = {"token": None, "expires": 0.0}
+# OAuth2 tokens last about 30 minutes: reuse them instead of requesting
+# one per poll.
+_token_cache: dict[str, Any] = {"token": None, "expires": 0.0}
 
 
-def _auth_headers(client: httpx.Client) -> tuple[dict, tuple | None]:
+def _auth_headers(
+    client: httpx.Client,
+) -> tuple[dict[str, str], tuple[str, str] | None]:
     """Pick the OpenSky authentication method.
 
     OAuth2 client credentials if configured, else legacy basic auth, else
     anonymous access.
+
+    Args:
+        client: HTTP client used to request an OAuth2 token if needed.
+
+    Returns:
+        A tuple (headers, basic-auth credentials or None) for the request.
+
+    Raises:
+        httpx.HTTPStatusError: if the token endpoint rejects the request.
     """
     s = get_settings()
     if s.opensky_client_id and s.opensky_client_secret:
@@ -86,9 +118,18 @@ def _auth_headers(client: httpx.Client) -> tuple[dict, tuple | None]:
 def fetch_states(
     bbox: tuple[float, float, float, float] = FRANCE_BBOX,
 ) -> list[ObservationData]:
-    """Fetch state vectors in bbox = (lamin, lomin, lamax, lomax).
+    """Fetch the live state vectors inside a bounding box.
 
-    Raises OpenSkyError on any failure.
+    Args:
+        bbox: area as (lamin, lomin, lamax, lomax) in degrees;
+            metropolitan France by default.
+
+    Returns:
+        The observations parsed from the response.
+
+    Raises:
+        OpenSkyError: on any failure (quota exceeded, HTTP error, network
+            error, unreadable response), with a message for the user.
     """
     settings = get_settings()
     lamin, lomin, lamax, lomax = bbox

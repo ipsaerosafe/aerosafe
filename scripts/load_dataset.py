@@ -21,6 +21,11 @@ from app.services.dataset import load_dataset  # noqa: E402
 
 
 def main() -> int:
+    """Parse the command line and load the CSV into the database.
+
+    Returns:
+        Process exit code (0 on success, 1 if the file is missing).
+    """
     settings = get_settings()
     default_path = Path(settings.data_dir) / settings.dataset_file
     parser = argparse.ArgumentParser(

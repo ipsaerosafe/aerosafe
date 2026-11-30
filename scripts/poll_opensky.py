@@ -20,6 +20,11 @@ from app.services.ingest import ingest_batch  # noqa: E402
 
 
 def main() -> int:
+    """Poll OpenSky until the deadline, ingesting each snapshot.
+
+    Returns:
+        Process exit code: 0, or 1 after 5 failed polls in a row.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--minutes", type=float, default=10)
     parser.add_argument(
