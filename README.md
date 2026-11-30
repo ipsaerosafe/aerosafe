@@ -24,6 +24,23 @@ Comptes surchargeables via `SEED_*` (voir `.env.example`). L'inscription publiqu
 
 Premier usage : connectez-vous en superviseur → onglet **Dashboard** → **Simuler du trafic** (fonctionne hors-ligne), puis retournez sur **Carte & recherche**.
 
+## Environnements Docker
+
+Le `Dockerfile` a trois étapes : `base` (dépendances), `dev` et `prod`. `docker-compose.yml` décrit les services communs ; un fichier de surcharge choisit l'environnement.
+
+| | Développement | Production |
+|---|---|---|
+| Commande | `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build` | `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build` |
+| Image | `dev` : + pytest, ruff, black | `prod` : code copié, utilisateur non-root, healthcheck |
+| Code | dépôt monté dans le conteneur, `uvicorn --reload` | figé dans l'image |
+| PostgreSQL | publié sur l'hôte (`DB_PORT`, 5432) | interne au réseau Docker |
+| Secrets | valeurs de démonstration acceptées | `SECRET_KEY`, `POSTGRES_PASSWORD`, `SEED_*_PASSWORD` **obligatoires** (démarrage refusé sinon) |
+| Ingestion OpenSky auto | désactivée | activée (`AUTO_INGEST=1`) |
+
+Tests dans le conteneur de dev : `docker compose -f docker-compose.yml -f docker-compose.dev.yml exec web pytest`.
+
+`docker compose up` seul reste la démo rapide (image `prod`, secrets de démonstration, avertissement au démarrage).
+
 ## Mode développement
 
 ```bash
