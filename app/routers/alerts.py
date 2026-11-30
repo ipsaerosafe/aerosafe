@@ -119,6 +119,6 @@ def update_alert(
     alert = db.get(Alert, alert_id)
     if alert is None:
         raise HTTPException(404, "Alerte introuvable")
-    alert.status = payload.status
+    alert.change_status(payload.status)
     db.commit()
     return alert_out(alert, alert.aircraft.callsign)

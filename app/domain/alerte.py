@@ -48,7 +48,11 @@ class Criticite(Enum):
 
 
 class StatutAlerte(Enum):
-    """Cycle de vie d'une alerte : ouverte, puis acquittée."""
+    """Statut d'une alerte enregistrée.
+
+    Un superviseur acquitte une alerte ouverte, ou rouvre une alerte
+    acquittée. Les valeurs sont celles stockées en base.
+    """
 
     OUVERTE = "open"
     ACQUITTEE = "acknowledged"
@@ -111,7 +115,6 @@ class Alerte:
         self._seuil = float(seuil)
         self._message = message.strip()
         self._valeur_precedente = valeur_precedente
-        self._statut = StatutAlerte.OUVERTE
 
     @property
     def icao24(self) -> str:
@@ -152,21 +155,6 @@ class Alerte:
     def criticite(self) -> Criticite:
         """Criticité calculée à partir du dépassement du seuil."""
         return Criticite.depuis_depassement(self._valeur_observee, self._seuil)
-
-    @property
-    def statut(self) -> StatutAlerte:
-        """Statut courant de l'alerte."""
-        return self._statut
-
-    def acquitter(self) -> None:
-        """Marque l'alerte comme prise en compte par un superviseur.
-
-        Raises:
-            ValueError: si l'alerte est déjà acquittée.
-        """
-        if self._statut is StatutAlerte.ACQUITTEE:
-            raise ValueError("L'alerte est déjà acquittée")
-        self._statut = StatutAlerte.ACQUITTEE
 
     def __str__(self) -> str:
         """Résumé d'une ligne, pratique dans les journaux.
