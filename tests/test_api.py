@@ -6,10 +6,10 @@ import httpx
 import pytest
 
 from app.config import get_settings
+from app.domain.observation import ObservationData
 from app.models import Alert, utcnow
 from app.services import opensky
 from app.services.ingest import ingest_batch
-from app.services.rules_engine import ObservationData
 
 SIM = {
     "aircraft": 10,

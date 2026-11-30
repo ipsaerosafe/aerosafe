@@ -7,9 +7,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.domain.aeronef import Aeronef
+from app.domain.moteur import MoteurRegles
+from app.domain.observation import ObservationData
+from app.domain.regles import Regle, regles_par_defaut
 from app.models import Aircraft, Alert, Observation, Rule
-from app.services import rules_engine as engine
-from app.services.rules_engine import ObservationData, RuleConfig
 
 
 @dataclass
@@ -30,11 +31,31 @@ class IngestResult:
         }
 
 
-def load_rule_configs(db: Session) -> dict[str, RuleConfig]:
-    return {
-        r.code: RuleConfig(r.code, r.threshold, r.enabled, r.unit)
-        for r in db.scalars(select(Rule))
-    }
+ANTI_SPAM_SECONDS = 60  # at most one alert per aircraft and rule per 60 s
+
+
+def load_rules(db: Session) -> list[Regle]:
+    """Build the rule objects with the thresholds stored in the database.
+
+    Only rules present in the `rules` table are returned, so a supervisor
+    keeps control of what runs.
+
+    Args:
+        db: open database session.
+
+    Returns:
+        One configured Regle per row of the `rules` table.
+    """
+    rows = {row.code: row for row in db.scalars(select(Rule))}
+    rules = []
+    for rule in regles_par_defaut():
+        row = rows.get(rule.code)
+        if row is None:
+            continue
+        rule.seuil = row.threshold
+        rule.active = row.enabled
+        rules.append(rule)
+    return rules
 
 
 def to_data(obs: Observation) -> ObservationData:
@@ -63,7 +84,7 @@ class Ingestor:
 
     def __init__(self, db: Session):
         self.db = db
-        self.rules = load_rule_configs(db)
+        self.engine = MoteurRegles(load_rules(db))
         self.result = IngestResult()
         self._previous: dict[str, ObservationData | None] = {}
         self._last_alert: dict[tuple[str, str], datetime | None] = {}
@@ -144,33 +165,33 @@ class Ingestor:
         self.result.observations += 1
 
         alerts: list[Alert] = []
-        violations = engine.evaluate(data, previous, self.rules)
-        if violations:
+        alertes = self.engine.evaluer(data, previous)
+        if alertes:
             self.db.flush()  # need observation.id
-        for violation in violations:
-            last = self._get_last_alert(data.icao24, violation.rule_code)
+        for alerte in alertes:
+            last = self._get_last_alert(data.icao24, alerte.code_regle)
             if last is not None and abs(
                 (data.fetched_at - last).total_seconds()
-            ) < (engine.ANTI_SPAM_SECONDS):
+            ) < (ANTI_SPAM_SECONDS):
                 continue
             alert = Alert(
-                icao24=data.icao24,
-                rule_code=violation.rule_code,
-                severity=violation.severity,
-                event_time=data.fetched_at,
-                observed_value=violation.observed_value,
-                threshold=violation.threshold,
-                message=violation.message,
+                icao24=alerte.icao24,
+                rule_code=alerte.code_regle,
+                severity=alerte.criticite.value,
+                event_time=alerte.horodatage,
+                observed_value=alerte.valeur_observee,
+                threshold=alerte.seuil,
+                message=alerte.message,
                 observation_id=observation.id,
                 status="open",
             )
             self.db.add(alert)
             alerts.append(alert)
-            self._last_alert[(data.icao24, violation.rule_code)] = (
+            self._last_alert[(data.icao24, alerte.code_regle)] = (
                 data.fetched_at
             )
             self.result.alerts += 1
-            code = violation.rule_code
+            code = alerte.code_regle
             self.result.alerts_by_rule[code] = (
                 self.result.alerts_by_rule.get(code, 0) + 1
             )

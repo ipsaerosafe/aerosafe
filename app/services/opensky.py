@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import httpx
 
 from app.config import FRANCE_BBOX, get_settings
-from app.services.rules_engine import ObservationData
+from app.domain.observation import ObservationData
 
 
 class OpenSkyError(Exception):

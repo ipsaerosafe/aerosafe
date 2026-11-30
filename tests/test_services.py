@@ -1,9 +1,9 @@
 from datetime import timedelta
 
+from app.domain.observation import ObservationData
 from app.models import utcnow
 from app.security import hash_password, verify_password
 from app.services import anomaly
-from app.services.rules_engine import ObservationData
 from app.services.simulator import simulate
 
 
