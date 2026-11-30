@@ -2,6 +2,11 @@
 
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## [Non publié]
+
+### Ajouté
+- Scénario de démonstration en 10 minutes dans le README (livrable 2).
+
 ## [2.0.0] — 2026-11-30
 
 Refonte orientée objet du moteur de règles et mise aux normes PEP 8 / PEP 257.
