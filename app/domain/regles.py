@@ -140,8 +140,15 @@ class Regle(ABC):
         Returns:
             Par exemple "1500 m" ou "30°" (pas d'espace avant le degré).
         """
-        separateur = "" if self.unite == "°" else " "
-        return f"{valeur:.0f}{separateur}{self.unite}"
+        return f"{valeur:.0f}{self._separateur()}{self.unite}"
+
+    def _separateur(self) -> str:
+        """Espace entre une valeur et son unité.
+
+        Returns:
+            "" pour les degrés (on écrit 45°), " " sinon (on écrit 60 s).
+        """
+        return "" if self.unite == "°" else " "
 
     def valeur_precedente(
         self, precedente: ObservationData | None
@@ -191,7 +198,8 @@ class Regle(ABC):
             Par exemple "R3 Variation importante d'altitude (> 1000 m)".
         """
         etat = "" if self.active else " [désactivée]"
-        return f"{self.code} {self.nom} (> {self._seuil:g} {self.unite}){etat}"
+        seuil = f"{self._seuil:g}{self._separateur()}{self.unite}"
+        return f"{self.code} {self.nom} (> {seuil}){etat}"
 
 
 class RegleAnciennete(Regle):
