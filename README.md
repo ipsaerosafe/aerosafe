@@ -154,25 +154,38 @@ app/
   security.py        PBKDF2 + JWT
   deps.py            utilisateur courant, contrôle de rôle
   routers/           auth, aircraft, alerts, rules, dashboard, ingest
-  domain/            Aeronef, Alerte, Regle (R1–R5), MoteurRegles — sans base ni API
+  domain/            Aeronef, Alerte, Regle (R1–R5), MoteurRegles, ServiceAlertes,
+                     interface DepotAlertes — sans base ni API
+  repositories/      DepotAlertesSql (implémentation SQLAlchemy)
   services/          ingest, opensky, dataset, simulator, anomaly
   static/            index.html, css/, js/, vendor/ (Leaflet, Chart.js)
 scripts/             download_dataset, load_dataset, poll_opensky, vendor_assets.sh, ui_check
-tests/               tests unitaires des règles + tests d'intégration (TestClient)
+tests/               unitaires (domaine, règles, alertes) + intégration (TestClient)
 docs/                cahier-des-charges.md
 .github/workflows/   ci.yml
-Dockerfile · docker-compose.yml · .env.example · ruff.toml
+Dockerfile · docker-compose{,.dev,.prod}.yml · .env.example · ruff.toml · pyproject.toml
+CHANGELOG.md
 ```
+
+## Conception et conventions de code
+
+- **Domaine sans dépendance technique** (`app/domain/`) : `Aeronef`, `Alerte`, `Regle` et ses sous-classes, `MoteurRegles`, `ServiceAlertes`, interface `DepotAlertes`. Nommé en français, comme la fiche projet ; l'infrastructure (API, base, services) est en anglais.
+- **Encapsulation** : attributs privés, modification par des méthodes qui valident (`Alerte(seuil=0)` ou `regle.seuil = -5` lèvent `ValueError`).
+- **Héritage et polymorphisme** : `Regle` (abstraite) → `RegleAnciennete` (R1, R2) / `RegleVariation` (R3, R4, R5). Le moteur appelle `evaluer()` sans connaître la règle.
+- **SOLID** : une règle R6 = une nouvelle classe, sans modifier le moteur ; `ServiceAlertes` dépend de l'abstraction `DepotAlertes`, l'implémentation SQL est injectée. Diagrammes de classes, séquence et composants : [docs/cahier-des-charges.md](docs/cahier-des-charges.md#5-diagrammes-uml).
+- **PEP 8 / PEP 257** : Black (79 caractères), Ruff (pycodestyle, nommage, docstrings Google avec `Args`/`Returns`, annotations de type), vérifiés en CI.
+- **Seuils paramétrables** : constantes par défaut (`SEUIL_ALTITUDE`…), valeurs effectives en base et modifiables par un superviseur.
 
 ## Workflow Git
 
-- `main` : code stable et livrable (publie l'image Docker) ; `develop` : intégration ; branches `feature/*` fusionnées dans `develop` par pull request.
-- Commits conventionnels (`feat:`, `fix:`, `build:`, `docs:`, `test:`…).
-- Tags : `v0.1` (API + règles) · `v0.2` (interface) · `v0.3` (Docker / CI) · `v1.0` (IA + documentation).
+- `main` : code stable et livrable (publie l'image Docker) ; `develop` : intégration.
+- Une branche par sujet (`feature/*`, `docs/*`, `chore/*`), fusionnée dans `develop` par **pull request** après CI verte et relecture ; `develop` est fusionné dans `main` à chaque version.
+- Commits conventionnels (`feat:`, `fix:`, `refactor:`, `build:`, `docs:`, `test:`…), un changement logique par commit.
+- Tags : `v0.1` (API + règles) · `v0.2` (interface) · `v0.3` (Docker / CI) · `v1.0` (IA + documentation) · `v2.0` (refonte objet, PEP 8 / 257, environnements Docker). Détail dans [CHANGELOG.md](CHANGELOG.md).
 
 ## CI/CD (GitHub Actions)
 
-`ruff` → `pytest --cov` (seuil 85 %) → build Docker + test de fumée sur `/api/health` → publication de l'image sur GHCR (`ghcr.io/<owner>/<repo>`) sur `main`.
+`ruff check` → `black --check` → `pytest --cov` (seuil 85 %) → validation des fichiers compose dev/prod → build des images `dev` et `prod` → test de fumée sur `/api/health` → publication de l'image sur GHCR (`ghcr.io/<owner>/<repo>`) sur `main`.
 
 ## Checklist sécurité
 
