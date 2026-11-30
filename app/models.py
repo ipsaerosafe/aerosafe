@@ -18,11 +18,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.domain.alerte import StatutAlerte
 
 ROLE_USER = "utilisateur"
 ROLE_SUPERVISOR = "superviseur"
-SEVERITIES = ("medium", "high", "critical")
-STATUSES = ("open", "acknowledged")
 
 
 def utcnow() -> datetime:
@@ -146,14 +145,15 @@ class Alert(Base):
         id: primary key.
         icao24: aircraft concerned.
         rule_code: rule that triggered.
-        severity: one of SEVERITIES.
+        severity: a Criticite value (medium, high, critical).
         event_time: time of the triggering observation.
         created_at: time the alert was stored.
         observed_value: value that crossed the threshold.
         threshold: threshold in force when the alert was raised.
         message: human-readable description.
         observation_id: triggering observation, if any.
-        status: one of STATUSES.
+        status: a StatutAlerte value (open, acknowledged), changed only
+            through change_status().
         aircraft: the related Aircraft.
         rule: the related Rule.
     """
@@ -177,7 +177,20 @@ class Alert(Base):
     observation_id: Mapped[int | None] = mapped_column(
         ForeignKey("observations.id"), index=True
     )
-    status: Mapped[str] = mapped_column(String(15), default="open", index=True)
+    status: Mapped[str] = mapped_column(
+        String(15), default=StatutAlerte.OUVERTE.value, index=True
+    )
 
     aircraft: Mapped[Aircraft] = relationship()
     rule: Mapped[Rule] = relationship()
+
+    def change_status(self, status: str) -> None:
+        """Acknowledge or reopen the alert, after checking the value.
+
+        Args:
+            status: "open" or "acknowledged" (see StatutAlerte).
+
+        Raises:
+            ValueError: if the status is not a StatutAlerte value.
+        """
+        self.status = StatutAlerte(status).value
