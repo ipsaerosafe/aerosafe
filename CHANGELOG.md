@@ -4,12 +4,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
-### Corrigé
-- L'acquittement d'une alerte passe par `Alert.change_status()`, qui refuse un statut inconnu (`ValueError`), au lieu d'une affectation directe dans la route.
+### Ajouté
+- Scénario de démonstration en 10 minutes dans le README (livrable 2).
 
 ### Supprimé
 - `Alerte.acquitter()` et `Alerte.statut` du domaine : jamais utilisés par l'application, et contraires à l'interface qui permet de rouvrir une alerte.
 - Constantes `SEVERITIES` et `STATUSES` de `app/models.py`, doublons des énumérations `Criticite` et `StatutAlerte`.
+
+### Corrigé
+- L'acquittement d'une alerte passe par `Alert.change_status()`, qui refuse un statut inconnu (`ValueError`), au lieu d'une affectation directe dans la route.
 
 ## [2.0.0] — 2026-11-30
 
